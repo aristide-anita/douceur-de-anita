@@ -14,6 +14,8 @@ import {
   Package,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { useCoutsRecettes } from '../lib/useCoutsRecettes'
+import type { LienBase } from '../lib/rentabilite'
 import type {
   Recette,
   RecetteIngredient,
@@ -90,14 +92,50 @@ export default function Production() {
     staleTime: 30_000,
   })
 
-  // Recettes utilisées (uniques)
+  // Recettes de base utilisées par d'autres recettes (génoise dans un gâteau)
+  const { data: liensBases = [] } = useQuery<LienBase[]>({
+    queryKey: ['recette-bases-toutes'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('recette_bases')
+        .select('recette_id, sous_recette_id, quantite, unite_quantite')
+        .limit(5000)
+      if (error) throw error
+      return (data ?? []) as LienBase[]
+    },
+    staleTime: 0,
+  })
+
+  const mapBases = useMemo(() => {
+    const m = new Map<string, LienBase[]>()
+    for (const l of liensBases) {
+      const arr = m.get(l.recette_id) ?? []
+      arr.push(l)
+      m.set(l.recette_id, arr)
+    }
+    return m
+  }, [liensBases])
+
+  // Temps total de chaque recette, bases comprises
+  const { couts } = useCoutsRecettes()
+  const tempsTotal = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const [id, c] of couts) m.set(id, c.tempsMin)
+    return m
+  }, [couts])
+
+  // Recettes commandées, plus toutes les bases qu'elles utilisent
   const recetteIds = useMemo(() => {
     const s = new Set<string>()
+    const ajouter = (id: string) => {
+      if (s.has(id)) return
+      s.add(id)
+      for (const l of mapBases.get(id) ?? []) ajouter(l.sous_recette_id)
+    }
     for (const c of commandes)
-      for (const it of c.items)
-        if (it.recette_id) s.add(it.recette_id)
-    return Array.from(s)
-  }, [commandes])
+      for (const it of c.items) if (it.recette_id) ajouter(it.recette_id)
+    return Array.from(s).sort()
+  }, [commandes, mapBases])
 
   const { data: recettesDb = [] } = useQuery<Recette[]>({
     queryKey: ['production-recettes', recetteIds.join(',')],
@@ -171,8 +209,8 @@ export default function Production() {
   }, [ingredientsDb])
 
   const regroupements = useMemo(
-    () => regrouperParRecette(commandes, mapRecettes),
-    [commandes, mapRecettes]
+    () => regrouperParRecette(commandes, mapRecettes, tempsTotal),
+    [commandes, mapRecettes, tempsTotal]
   )
 
   const besoins = useMemo(
@@ -181,9 +219,10 @@ export default function Production() {
         commandes,
         mapRecettes,
         mapRecetteIngredients,
-        mapIngredients
+        mapIngredients,
+        mapBases
       ),
-    [commandes, mapRecettes, mapRecetteIngredients, mapIngredients]
+    [commandes, mapRecettes, mapRecetteIngredients, mapIngredients, mapBases]
   )
 
   const totalTempsMin = regroupements.reduce(

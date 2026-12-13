@@ -12,6 +12,7 @@ import {
   Save,
   FileText,
   MessageCircle,
+  CopyPlus,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import {
@@ -34,7 +35,10 @@ import {
 import {
   calculerRentabiliteCommande,
   nombreDeRecettes,
+  statutPaiementDepuis,
+  totalLigne,
 } from '../lib/rentabilite'
+import PrixLigne from '../components/PrixLigne'
 import { useCoutsRecettes } from '../lib/useCoutsRecettes'
 import CarteRentabilite from '../components/CarteRentabilite'
 
@@ -119,7 +123,6 @@ export default function FicheCommande() {
   const [heureEvenement, setHeureEvenement] = useState('')
   const [lieuLivraison, setLieuLivraison] = useState('')
   const [statut, setStatut] = useState<StatutCommande>('brouillon')
-  const [statutPaiement, setStatutPaiement] = useState<StatutPaiement>('impaye')
   const [acompteRecu, setAcompteRecu] = useState<string>('0')
   const [fraisSupp, setFraisSupp] = useState<string>('0')
   const [heuresPassees, setHeuresPassees] = useState<string>('')
@@ -170,7 +173,6 @@ export default function FicheCommande() {
     setHeureEvenement(data.heure_evenement?.slice(0, 5) || '')
     setLieuLivraison(data.lieu_livraison || '')
     setStatut(data.statut)
-    setStatutPaiement(data.statut_paiement)
     setAcompteRecu(String(data.acompte_recu ?? 0))
     setFraisSupp(String(data.frais_supplementaires ?? 0))
     setHeuresPassees(
@@ -199,12 +201,17 @@ export default function FicheCommande() {
 
   const total = useMemo(
     () =>
-      lignes.reduce(
-        (s, l) =>
-          s + (Number(l.quantite) || 0) * (Number(l.prix_unitaire) || 0),
-        0
-      ),
+      Math.round(
+        lignes.reduce((s, l) => s + totalLigne(l.quantite, l.prix_unitaire), 0) *
+          100
+      ) / 100,
     [lignes]
+  )
+
+  // Le statut de paiement se déduit de ce qui a été reçu
+  const statutPaiement: StatutPaiement = statutPaiementDepuis(
+    total,
+    Number(acompteRecu)
   )
 
   // Ce que la commande laisse et ce qu'elle paie de l'heure
@@ -448,6 +455,35 @@ export default function FicheCommande() {
         <div className="mt-5 flex flex-wrap gap-2">
           <button
             type="button"
+            onClick={() =>
+              navigate('/commandes/nouvelle', {
+                state: {
+                  modele: {
+                    client_id: data.client_id,
+                    client_nom: data.client?.nom ?? null,
+                    lieu_livraison: lieuLivraison,
+                    frais: fraisSupp,
+                    lignes: lignes
+                      .filter((l) => l.designation.trim().length > 0)
+                      .map((l) => ({
+                        recette_id: l.recette_id,
+                        designation: l.designation,
+                        quantite: l.quantite,
+                        unite_quantite: l.unite_quantite,
+                        prix_unitaire: l.prix_unitaire,
+                        note: l.note,
+                      })),
+                  },
+                },
+              })
+            }
+            className="inline-flex items-center gap-2 rounded-2xl border border-soft-taupe bg-white/60 text-warm-brown px-4 py-2 text-sm font-medium hover:bg-soft-taupe/30 min-h-[40px]"
+          >
+            <CopyPlus className="h-4 w-4" aria-hidden="true" />
+            Refaire cette commande
+          </button>
+          <button
+            type="button"
             onClick={() => {
               const { blob, filename } = genererFacturePDF({
                 commande: data,
@@ -635,8 +671,9 @@ export default function FicheCommande() {
                   <input
                     type="number"
                     min={0}
-                    step="0.05"
-                    value={l.prix_unitaire}
+                    step="any"
+                    inputMode="decimal"
+                    value={Math.round((Number(l.prix_unitaire) || 0) * 100) / 100}
                     onChange={(e) =>
                       setLigne(l.id, {
                         prix_unitaire: Number(e.target.value),
@@ -659,6 +696,18 @@ export default function FicheCommande() {
                     className="input w-full"
                   />
                 </label>
+                <PrixLigne
+                  className="col-span-12 order-last"
+                  quantite={l.quantite}
+                  unite={l.unite_quantite}
+                  prixUnitaire={l.prix_unitaire}
+                  cout={l.recette_id ? couts.get(l.recette_id) : undefined}
+                  onPrixUnitaire={(prix) => setLigne(l.id, { prix_unitaire: prix })}
+                    partFrais={
+                      (Number(fraisSupp) || 0) /
+                      Math.max(1, lignes.filter((x) => x.recette_id).length)
+                    }
+                />
                 <div className="col-span-3 sm:col-span-1 flex justify-end">
                   <button
                     type="button"
@@ -716,39 +765,38 @@ export default function FicheCommande() {
             </label>
             <label className="block">
               <span className="block text-sm text-warm-brown/70 mb-1">
-                Paiement
-              </span>
-              <select
-                value={statutPaiement}
-                onChange={(e) =>
-                  setStatutPaiement(e.target.value as StatutPaiement)
-                }
-                className="input w-full"
-              >
-                {(
-                  Object.keys(
-                    STATUT_PAIEMENT_LABELS
-                  ) as StatutPaiement[]
-                ).map((s) => (
-                  <option key={s} value={s}>
-                    {STATUT_PAIEMENT_LABELS[s]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block">
-              <span className="block text-sm text-warm-brown/70 mb-1">
-                Acompte reçu (CHF)
+                Déjà reçu (CHF)
               </span>
               <input
                 type="number"
                 min={0}
                 step="0.05"
+                inputMode="decimal"
                 value={acompteRecu}
                 onChange={(e) => setAcompteRecu(e.target.value)}
                 className="input w-full"
               />
             </label>
+            <div className="sm:col-span-2 flex flex-wrap items-center gap-3 text-sm">
+              <span className="text-warm-brown/70">Paiement :</span>
+              <strong className="text-warm-brown">
+                {STATUT_PAIEMENT_LABELS[statutPaiement]}
+              </strong>
+              {statutPaiement !== 'paye' && total > 0 && (
+                <>
+                  <span className="text-warm-brown/70">
+                    reste {formatCHF(Math.max(0, total - (Number(acompteRecu) || 0)))}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setAcompteRecu(total.toFixed(2))}
+                    className="btn-secondary"
+                  >
+                    Tout est payé
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         </section>
 

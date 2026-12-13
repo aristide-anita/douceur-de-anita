@@ -371,6 +371,12 @@ function MoisCard() {
           )}
         </div>
       )}
+      <Link
+        to="/finances"
+        className="mt-4 inline-flex items-center gap-1 text-sm text-warm-brown/80 underline underline-offset-4 hover:text-warm-brown"
+      >
+        Voir les finances
+      </Link>
     </article>
   )
 }

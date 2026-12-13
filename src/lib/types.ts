@@ -143,6 +143,19 @@ export interface CommandeAvecClient extends Commande {
   client: Pick<Client, 'id' | 'nom' | 'telephone'> | null
 }
 
+/** Recette de base utilisée dans une autre recette (génoise dans un gâteau). */
+export interface RecetteBase {
+  id: string
+  /** La recette qui utilise la base. */
+  recette_id: string
+  /** La recette de base utilisée. */
+  sous_recette_id: string
+  quantite: number
+  /** 'recette' = recettes entières ; 'part' = parts de la base. */
+  unite_quantite: UniteQuantite
+  ordre: number
+}
+
 /** Dans quoi la quantité d'un article de commande est comptée. */
 export type UniteQuantite = 'recette' | 'part'
 

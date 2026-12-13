@@ -11,6 +11,8 @@ import CompositionRecette, {
 } from '../components/CompositionRecette'
 import TextareaIngredients from '../components/TextareaIngredients'
 import BilanRecette from '../components/BilanRecette'
+import BasesRecette, { type LigneBase } from '../components/BasesRecette'
+import { useCoutsRecettes } from '../lib/useCoutsRecettes'
 import { calculerCoutRecette } from '../lib/rentabilite'
 import { useQuery } from '@tanstack/react-query'
 import type { Ingredient } from '../lib/types'
@@ -57,6 +59,9 @@ export default function NouvelleRecette() {
 
   // Composition (ingrédients)
   const [composition, setComposition] = useState<LigneCompo[]>([])
+  const [bases, setBases] = useState<LigneBase[]>([])
+  // Coût de toutes les recettes, pour chiffrer les bases utilisées
+  const { couts } = useCoutsRecettes()
 
   // Charge les ingrédients pour le @-picker
   const { data: ingredientsList = [] } = useQuery<Ingredient[]>({
@@ -92,9 +97,16 @@ export default function NouvelleRecette() {
           cout_emballage: Number(coutEmballage) || 0,
         },
         composition,
-        indexIngredient
+        indexIngredient,
+        bases
+          .filter((b) => b.sous_recette_id)
+          .map((b) => ({
+            quantite: Number(b.quantite) || 0,
+            unite_quantite: b.unite_quantite,
+            cout: couts.get(b.sous_recette_id),
+          }))
       ),
-    [portions, tempsPrepa, coutMatieres, coutEmballage, composition, indexIngredient]
+    [portions, tempsPrepa, coutMatieres, coutEmballage, composition, indexIngredient, bases, couts]
   )
   const coutDepuisIngredients = bilan.source === 'ingredients'
 
@@ -114,7 +126,8 @@ export default function NouvelleRecette() {
           photos,
           portions: Number(portions) || 1,
           temps_prepa_min: Number(tempsPrepa) || 0,
-          cout_matieres_forfait: bilan.coutMatieres,
+          // Seulement le coût propre : les bases sont recalculées à part
+          cout_matieres_forfait: bilan.coutMatieresPropre,
           cout_emballage: Number(coutEmballage) || 0,
           prix_vente: Number(prixVente) || 0,
           actif,
@@ -144,6 +157,23 @@ export default function NouvelleRecette() {
           .insert(payload)
         if (errIng) throw errIng
       }
+      // Recettes de base utilisées
+      const basesValides = bases.filter(
+        (b) => b.sous_recette_id && Number(b.quantite) > 0
+      )
+      if (basesValides.length > 0) {
+        const { error: errInsB } = await supabase.from('recette_bases').insert(
+          basesValides.map((b, i) => ({
+            recette_id: recetteId,
+            sous_recette_id: b.sous_recette_id,
+            quantite: Number(b.quantite),
+            unite_quantite: b.unite_quantite,
+            ordre: i,
+          }))
+        )
+        if (errInsB) throw errInsB
+      }
+
       return recetteId
     },
     onSuccess: (id) => {
@@ -259,6 +289,20 @@ export default function NouvelleRecette() {
           />
         </section>
 
+        {/* Recettes de base utilisées */}
+        <section className="card">
+          <h2 className="font-serif text-xl mb-1">Recettes de base utilisées</h2>
+          <p className="text-sm text-warm-brown/60 mb-4">
+            Leur coût, leur temps et leurs ingrédients s'ajoutent tout seuls.
+          </p>
+          <BasesRecette
+            lignes={bases}
+            onChange={setBases}
+            couts={couts}
+            disabled={enregistrer.isPending}
+          />
+        </section>
+
         {/* Production */}
         <section className="card">
           <h2 className="font-serif text-xl mb-4">Production</h2>
@@ -288,6 +332,11 @@ export default function NouvelleRecette() {
                 onChange={(e) => setTempsPrepa(e.target.value)}
                 className="input-field"
               />
+              {bases.length > 0 && (
+                <span className="block text-xs text-warm-brown/60 mt-1">
+                  Sans le temps des recettes de base : il s'ajoute tout seul.
+                </span>
+              )}
             </label>
           </div>
         </section>
@@ -311,7 +360,7 @@ export default function NouvelleRecette() {
                 step={0.05}
                 value={
                   coutDepuisIngredients
-                    ? bilan.coutMatieres.toFixed(2)
+                    ? bilan.coutMatieresPropre.toFixed(2)
                     : coutMatieres
                 }
                 onChange={(e) => setCoutMatieres(e.target.value)}

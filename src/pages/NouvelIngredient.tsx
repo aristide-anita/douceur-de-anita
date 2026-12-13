@@ -6,6 +6,7 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
 import type { UniteIngredient } from '../lib/types'
 import { UNITE_LABELS } from '../lib/types'
+import AidePrixTicket from '../components/AidePrixTicket'
 
 function lireErreur(err: unknown): string {
   const e = err as {
@@ -56,6 +57,8 @@ export default function NouvelIngredient() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['ingredients'] })
+      qc.invalidateQueries({ queryKey: ['ingredients-actifs'] })
+      qc.invalidateQueries({ queryKey: ['couts-recettes'] })
       navigate('/ingredients')
     },
     onError: (err: unknown) => {
@@ -135,6 +138,7 @@ export default function NouvelIngredient() {
                 className="input-field"
               />
             </label>
+            <AidePrixTicket unite={unite} onPrix={setPrix} />
             <label className="block sm:col-span-2">
               <span className="text-sm text-warm-brown/80 mb-2 block">
                 Note (optionnel)

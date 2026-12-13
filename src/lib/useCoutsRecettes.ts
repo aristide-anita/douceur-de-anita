@@ -1,11 +1,20 @@
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from './supabase'
 import type { Ingredient, Recette, RecetteIngredient } from './types'
-import { calculerCoutsRecettes, type CoutRecette } from './rentabilite'
+import {
+  calculerCoutsRecettes,
+  type CoutRecette,
+  type LienBase,
+} from './rentabilite'
 
 type RecetteMin = Pick<
   Recette,
-  'id' | 'portions' | 'temps_prepa_min' | 'cout_matieres_forfait' | 'cout_emballage'
+  | 'id'
+  | 'nom'
+  | 'portions'
+  | 'temps_prepa_min'
+  | 'cout_matieres_forfait'
+  | 'cout_emballage'
 >
 type LigneMin = Pick<
   RecetteIngredient,
@@ -30,11 +39,11 @@ export function useCoutsRecettes(): {
   const { data, isLoading } = useQuery<Map<string, CoutRecette>>({
     queryKey: ['couts-recettes'],
     queryFn: async () => {
-      const [recettes, lignes, ingredients] = await Promise.all([
+      const [recettes, lignes, ingredients, liens] = await Promise.all([
         supabase
           .from('recettes')
           .select(
-            'id, portions, temps_prepa_min, cout_matieres_forfait, cout_emballage'
+            'id, nom, portions, temps_prepa_min, cout_matieres_forfait, cout_emballage'
           )
           .limit(2000),
         supabase
@@ -45,14 +54,20 @@ export function useCoutsRecettes(): {
           .from('ingredients')
           .select('id, nom, unite_achat, prix_unitaire_chf, actif')
           .limit(5000),
+        supabase
+          .from('recette_bases')
+          .select('recette_id, sous_recette_id, quantite, unite_quantite')
+          .limit(5000),
       ])
       if (recettes.error) throw recettes.error
       if (lignes.error) throw lignes.error
       if (ingredients.error) throw ingredients.error
+      if (liens.error) throw liens.error
       return calculerCoutsRecettes(
         (recettes.data ?? []) as RecetteMin[],
         (lignes.data ?? []) as LigneMin[],
-        (ingredients.data ?? []) as IngredientMin[]
+        (ingredients.data ?? []) as IngredientMin[],
+        (liens.data ?? []) as LienBase[]
       )
     },
     // Toujours relu à l'ouverture d'un écran : un prix d'ingrédient modifié

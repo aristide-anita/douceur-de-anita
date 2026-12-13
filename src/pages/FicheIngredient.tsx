@@ -5,6 +5,7 @@ import { ArrowLeft, Loader2, AlertCircle, Save, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import type { Ingredient, UniteIngredient } from '../lib/types'
 import { UNITE_LABELS } from '../lib/types'
+import AidePrixTicket from '../components/AidePrixTicket'
 
 function lireErreur(err: unknown): string {
   const e = err as {
@@ -75,6 +76,8 @@ export default function FicheIngredient() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['ingredients'] })
+      qc.invalidateQueries({ queryKey: ['ingredients-actifs'] })
+      qc.invalidateQueries({ queryKey: ['couts-recettes'] })
       qc.invalidateQueries({ queryKey: ['ingredient', id] })
       navigate('/ingredients')
     },
@@ -89,6 +92,8 @@ export default function FicheIngredient() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['ingredients'] })
+      qc.invalidateQueries({ queryKey: ['ingredients-actifs'] })
+      qc.invalidateQueries({ queryKey: ['couts-recettes'] })
       navigate('/ingredients')
     },
     onError: (err: unknown) => {
@@ -203,6 +208,7 @@ export default function FicheIngredient() {
                 className="input-field"
               />
             </label>
+            <AidePrixTicket unite={unite} onPrix={setPrix} />
             <label className="block sm:col-span-2">
               <span className="text-sm text-warm-brown/80 mb-2 block">Note</span>
               <textarea

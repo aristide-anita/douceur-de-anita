@@ -16,6 +16,7 @@ import Finances from './pages/Finances'
 import Ingredients from './pages/Ingredients'
 import NouvelIngredient from './pages/NouvelIngredient'
 import FicheIngredient from './pages/FicheIngredient'
+import PrixIngredients from './pages/PrixIngredients'
 import Layout from './components/Layout'
 import ProtectedRoute from './components/ProtectedRoute'
 
@@ -47,6 +48,7 @@ export default function App() {
         <Route path="/finances" element={<Finances />} />
         <Route path="/ingredients" element={<Ingredients />} />
         <Route path="/ingredients/nouveau" element={<NouvelIngredient />} />
+        <Route path="/ingredients/prix" element={<PrixIngredients />} />
         <Route path="/ingredients/:id" element={<FicheIngredient />} />
       </Route>
 

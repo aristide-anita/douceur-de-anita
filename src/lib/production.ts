@@ -8,7 +8,7 @@ import type {
   UniteIngredient,
 } from './types'
 import { convertirQuantite } from './coutIngredient'
-import { nombreDeRecettes } from './rentabilite'
+import { nombreDeRecettes, type LienBase } from './rentabilite'
 
 /** Commande enrichie pour la planification (avec items et client court). */
 export interface CommandePourPlan extends CommandeAvecClient {
@@ -77,7 +77,9 @@ export async function chargerCommandesProduction(
 /** Regroupe les items par recette (utilisé pour la vue "production par recette"). */
 export function regrouperParRecette(
   commandes: CommandePourPlan[],
-  recettes: Map<string, Pick<Recette, 'id' | 'nom' | 'portions' | 'temps_prepa_min'>>
+  recettes: Map<string, Pick<Recette, 'id' | 'nom' | 'portions' | 'temps_prepa_min'>>,
+  /** Temps total par recette, bases comprises (minutes). Facultatif. */
+  tempsTotal?: Map<string, number>
 ): RegroupementRecette[] {
   const map = new Map<string, RegroupementRecette>()
 
@@ -117,9 +119,11 @@ export function regrouperParRecette(
       if (recetteRef) {
         const portions = recetteRef.portions || 1
         courant.parts = courant.quantite_totale * portions
-        if (recetteRef.temps_prepa_min) {
-          courant.temps_total_min =
-            courant.quantite_totale * recetteRef.temps_prepa_min
+        // Temps total de la recette, bases comprises, quand il est fourni
+        const tempsRecette =
+          tempsTotal?.get(recetteRef.id) ?? recetteRef.temps_prepa_min
+        if (tempsRecette) {
+          courant.temps_total_min = courant.quantite_totale * tempsRecette
         }
       }
 
@@ -141,37 +145,49 @@ export function calculerBesoinsIngredients(
   commandes: CommandePourPlan[],
   recettes: Map<string, Pick<Recette, 'id' | 'portions'>>,
   recetteIngredients: Map<string, RecetteIngredient[]>,
-  ingredients: Map<string, Ingredient>
+  ingredients: Map<string, Ingredient>,
+  /** Recettes de base utilisées par chaque recette (clé : recette_id). */
+  bases: Map<string, LienBase[]> = new Map()
 ): BesoinIngredient[] {
   // Accumulateur : { ingredient_id : quantite_totale en unite d'achat }
   const accu = new Map<string, number>()
+
+  // Ajoute les ingrédients d'une recette × facteur, puis ceux de ses bases.
+  // `chemin` coupe les boucles (A utilise B qui utilise A).
+  const ajouter = (recetteId: string, facteur: number, chemin: string[]) => {
+    if (facteur <= 0 || chemin.includes(recetteId)) return
+    for (const ri of recetteIngredients.get(recetteId) ?? []) {
+      const ing = ingredients.get(ri.ingredient_id)
+      if (!ing) continue
+      const qDansAchat = convertirQuantite(
+        Number(ri.quantite) * facteur,
+        ri.unite,
+        ing.unite_achat
+      )
+      if (qDansAchat === null) continue
+      accu.set(ri.ingredient_id, (accu.get(ri.ingredient_id) ?? 0) + qDansAchat)
+    }
+    for (const b of bases.get(recetteId) ?? []) {
+      const base = recettes.get(b.sous_recette_id)
+      if (!base) continue
+      ajouter(
+        b.sous_recette_id,
+        facteur * nombreDeRecettes(b.quantite, b.unite_quantite, base.portions),
+        [...chemin, recetteId]
+      )
+    }
+  }
 
   for (const cmd of commandes) {
     for (const item of cmd.items) {
       if (!item.recette_id) continue
       const recette = recettes.get(item.recette_id)
       if (!recette) continue
-      const composition = recetteIngredients.get(item.recette_id) ?? []
-      const facteur = nombreDeRecettes(
-        item.quantite,
-        item.unite_quantite,
-        recette.portions
+      ajouter(
+        item.recette_id,
+        nombreDeRecettes(item.quantite, item.unite_quantite, recette.portions),
+        []
       )
-
-      for (const ri of composition) {
-        const ing = ingredients.get(ri.ingredient_id)
-        if (!ing) continue
-        const qDansAchat = convertirQuantite(
-          Number(ri.quantite) * facteur,
-          ri.unite,
-          ing.unite_achat
-        )
-        if (qDansAchat === null) continue
-        accu.set(
-          ri.ingredient_id,
-          (accu.get(ri.ingredient_id) ?? 0) + qDansAchat
-        )
-      }
     }
   }
 

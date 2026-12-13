@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Plus, Trash2, Loader2, AlertCircle } from 'lucide-react'
 import { supabase } from '../lib/supabase'
@@ -17,7 +17,10 @@ import {
 import {
   calculerRentabiliteCommande,
   nombreDeRecettes,
+  statutPaiementDepuis,
+  totalLigne,
 } from '../lib/rentabilite'
+import PrixLigne from '../components/PrixLigne'
 import { useCoutsRecettes } from '../lib/useCoutsRecettes'
 import CarteRentabilite from '../components/CarteRentabilite'
 
@@ -41,6 +44,15 @@ function nouvelleLigne(): LigneArticle {
     prix_unitaire: 0,
     note: '',
   }
+}
+
+/** Commande existante reprise comme point de départ (« Refaire cette commande »). */
+interface ModeleCommande {
+  client_id: string | null
+  client_nom: string | null
+  lieu_livraison: string
+  frais: string
+  lignes: Omit<LigneArticle, 'id'>[]
 }
 
 function genererNumeroCommande(): string {
@@ -72,11 +84,14 @@ function formatCHF(n: number): string {
 
 export default function NouvelleCommande() {
   const navigate = useNavigate()
+  // Point de départ éventuel : une commande existante à refaire
+  const modele =
+    (useLocation().state as { modele?: ModeleCommande } | null)?.modele ?? null
   const qc = useQueryClient()
   const { user } = useAuth()
 
   // Données du formulaire
-  const [clientId, setClientId] = useState<string>('')
+  const [clientId, setClientId] = useState<string>(modele?.client_id ?? '')
   const [nouveauClient, setNouveauClient] = useState({
     nom: '',
     telephone: '',
@@ -85,13 +100,16 @@ export default function NouvelleCommande() {
   const [creerNouveauClient, setCreerNouveauClient] = useState(false)
   const [dateEvenement, setDateEvenement] = useState('')
   const [heureEvenement, setHeureEvenement] = useState('')
-  const [lieuLivraison, setLieuLivraison] = useState('')
+  const [lieuLivraison, setLieuLivraison] = useState(modele?.lieu_livraison ?? '')
   const [statut, setStatut] = useState<StatutCommande>('brouillon')
-  const [statutPaiement, setStatutPaiement] = useState<StatutPaiement>('impaye')
   const [acompteRecu, setAcompteRecu] = useState<number>(0)
   const [noteInterne, setNoteInterne] = useState('')
   const [noteClient, setNoteClient] = useState('')
-  const [lignes, setLignes] = useState<LigneArticle[]>([nouvelleLigne()])
+  const [lignes, setLignes] = useState<LigneArticle[]>(() =>
+    modele && modele.lignes.length > 0
+      ? modele.lignes.map((l) => ({ ...nouvelleLigne(), ...l }))
+      : [nouvelleLigne()]
+  )
   const [erreur, setErreur] = useState<string | null>(null)
 
   // Clients existants
@@ -125,15 +143,21 @@ export default function NouvelleCommande() {
 
   const total = useMemo(
     () =>
-      lignes.reduce(
-        (s, l) => s + (Number(l.quantite) || 0) * (Number(l.prix_unitaire) || 0),
-        0
-      ),
+      Math.round(
+        lignes.reduce((s, l) => s + totalLigne(l.quantite, l.prix_unitaire), 0) *
+          100
+      ) / 100,
     [lignes]
   )
 
+  // Le statut de paiement se déduit de ce qui a été reçu
+  const statutPaiement: StatutPaiement = statutPaiementDepuis(
+    total,
+    Number(acompteRecu)
+  )
+
   // Frais propres à la commande et heures réellement passées
-  const [fraisSupp, setFraisSupp] = useState<string>('0')
+  const [fraisSupp, setFraisSupp] = useState<string>(modele?.frais ?? '0')
   const [heuresPassees, setHeuresPassees] = useState<string>('')
 
   // Coût des recettes, recalculé depuis les ingrédients au prix du jour
@@ -342,6 +366,12 @@ export default function NouvelleCommande() {
         <h1 className="font-serif text-3xl sm:text-4xl tracking-tight">
           Nouvelle commande
         </h1>
+        {modele && (
+          <p className="mt-3 rounded-2xl bg-caramel/10 border border-caramel/30 px-4 py-3 text-sm text-warm-brown">
+            Copie de la commande de {modele.client_nom ?? 'ce client'} : choisis
+            la nouvelle date et vérifie les quantités et les prix.
+          </p>
+        )}
       </header>
 
       <form
@@ -613,8 +643,9 @@ export default function NouvelleCommande() {
                     <input
                       type="number"
                       min={0}
-                      step={0.05}
-                      value={l.prix_unitaire}
+                      step="any"
+                      inputMode="decimal"
+                      value={Math.round((Number(l.prix_unitaire) || 0) * 100) / 100}
                       onChange={(e) =>
                         majLigne(
                           l.id,
@@ -637,6 +668,19 @@ export default function NouvelleCommande() {
                       placeholder="Allergies, instructions…"
                     />
                   </label>
+                  <PrixLigne
+                    className="sm:col-span-12"
+                    classeInput="input-field"
+                    quantite={l.quantite}
+                    unite={l.unite_quantite}
+                    prixUnitaire={l.prix_unitaire}
+                    cout={l.recette_id ? couts.get(l.recette_id) : undefined}
+                    onPrixUnitaire={(prix) => majLigne(l.id, 'prix_unitaire', prix)}
+                    partFrais={
+                      (Number(fraisSupp) || 0) /
+                      Math.max(1, lignes.filter((x) => x.recette_id).length)
+                    }
+                  />
                 </div>
                 <div className="flex justify-end mt-3 text-sm text-warm-brown/70">
                   Sous-total : {formatCHF(l.quantite * l.prix_unitaire)}
@@ -689,37 +733,38 @@ export default function NouvelleCommande() {
             </label>
             <label className="block">
               <span className="text-sm text-warm-brown/80 mb-1.5 inline-block">
-                Paiement
-              </span>
-              <select
-                value={statutPaiement}
-                onChange={(e) =>
-                  setStatutPaiement(e.target.value as StatutPaiement)
-                }
-                className="input-field"
-              >
-                {(Object.keys(STATUT_PAIEMENT_LABELS) as StatutPaiement[]).map(
-                  (s) => (
-                    <option key={s} value={s}>
-                      {STATUT_PAIEMENT_LABELS[s]}
-                    </option>
-                  )
-                )}
-              </select>
-            </label>
-            <label className="block">
-              <span className="text-sm text-warm-brown/80 mb-1.5 inline-block">
-                Acompte reçu (CHF)
+                Déjà reçu (CHF)
               </span>
               <input
                 type="number"
                 min={0}
                 step={0.05}
+                inputMode="decimal"
                 value={acompteRecu}
                 onChange={(e) => setAcompteRecu(Number(e.target.value))}
                 className="input-field"
               />
             </label>
+            <div className="sm:col-span-2 flex flex-wrap items-center gap-3 text-sm">
+              <span className="text-warm-brown/70">Paiement :</span>
+              <strong className="text-warm-brown">
+                {STATUT_PAIEMENT_LABELS[statutPaiement]}
+              </strong>
+              {statutPaiement !== 'paye' && total > 0 && (
+                <>
+                  <span className="text-warm-brown/70">
+                    reste {formatCHF(Math.max(0, total - (Number(acompteRecu) || 0)))}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setAcompteRecu(total)}
+                    className="btn-secondary"
+                  >
+                    Tout est payé
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         </section>
 

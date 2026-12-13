@@ -81,6 +81,14 @@ export default function BilanRecette({ bilan, prixVente }: Props) {
         </div>
       </dl>
 
+      {(bilan.coutBases > 0 || bilan.tempsMin !== bilan.tempsPropreMin) && (
+        <p className="mt-3 text-sm text-warm-brown/70">
+          Dont recettes de base : {formatCHF(bilan.coutBases)}. Temps total :{' '}
+          {Math.round(bilan.tempsMin)} min, dont{' '}
+          {Math.round(bilan.tempsMin - bilan.tempsPropreMin)} min de bases.
+        </p>
+      )}
+
       {bilan.alertes.length === 0 ? (
         <p className="mt-3 text-sm text-emerald-700 flex items-center gap-2">
           <CheckCircle2 className="h-4 w-4 flex-shrink-0" aria-hidden="true" />

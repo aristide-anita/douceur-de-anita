@@ -43,15 +43,21 @@ export type SourceCout = 'ingredients' | 'forfait'
 
 export interface CoutRecette {
   recette_id: string
-  /** Coût matières de la recette entière (CHF). */
+  /** Coût matières de la recette entière, bases comprises (CHF). */
   coutMatieres: number
-  /** D'où vient le coût matières : la composition ou la valeur saisie à la main. */
+  /** Part du coût matières venant des ingrédients propres à la recette. */
+  coutMatieresPropre: number
+  /** Part du coût venant des recettes de base utilisées. */
+  coutBases: number
+  /** D'où vient le coût matières propre : la composition ou la valeur saisie. */
   source: SourceCout
   coutEmballage: number
-  /** Matières + emballage, pour la recette entière. */
+  /** Matières (bases comprises) + emballage, pour la recette entière. */
   coutTotal: number
-  /** Temps de préparation de la recette entière (minutes). */
+  /** Temps de préparation total, bases comprises (minutes). */
   tempsMin: number
+  /** Temps propre à la recette, sans ses bases (minutes). */
+  tempsPropreMin: number
   portions: number
   /** Ce qui manque pour que le coût soit fiable. Vide = recette complète. */
   alertes: string[]
@@ -60,7 +66,24 @@ export interface CoutRecette {
 type RecettePourCout = Pick<
   Recette,
   'id' | 'portions' | 'temps_prepa_min' | 'cout_matieres_forfait' | 'cout_emballage'
->
+> & { nom?: string }
+
+/** Une recette de base utilisée, avec son coût déjà calculé. */
+export interface BaseUtilisee {
+  quantite: number
+  unite_quantite?: UniteQuantite | null
+  /** Coût de la base. Absent si elle est introuvable. */
+  cout: CoutRecette | undefined
+  nom?: string
+}
+
+/** Lien « cette recette utilise cette base », tel qu'en base de données. */
+export interface LienBase {
+  recette_id: string
+  sous_recette_id: string
+  quantite: number
+  unite_quantite?: UniteQuantite | null
+}
 type LignePourCout = Pick<RecetteIngredient, 'ingredient_id' | 'quantite' | 'unite'>
 type IngredientPourCout = Pick<
   Ingredient,
@@ -70,11 +93,14 @@ type IngredientPourCout = Pick<
 /**
  * Coût d'une recette. Si la recette a une composition, le coût matières vient
  * des ingrédients au prix du jour ; sinon on garde le coût saisi à la main.
+ * Les recettes de base utilisées (génoise, crème…) ajoutent leur coût et
+ * leur temps, au prorata de la quantité utilisée.
  */
 export function calculerCoutRecette(
   recette: RecettePourCout,
   lignes: LignePourCout[],
-  ingredients: Map<string, IngredientPourCout>
+  ingredients: Map<string, IngredientPourCout>,
+  bases: BaseUtilisee[] = []
 ): CoutRecette {
   const alertes: string[] = []
   const lignesUtiles = lignes.filter(
@@ -110,34 +136,69 @@ export function calculerCoutRecette(
       somme += c
     }
     coutMatieres = arrondi2(somme)
-  } else if (coutMatieres <= 0) {
+  }
+
+  // Recettes de base : coût et temps au prorata de la quantité utilisée
+  const basesUtiles = bases.filter((b) => Number(b.quantite) > 0)
+  let coutBases = 0
+  let tempsBases = 0
+  for (const b of basesUtiles) {
+    if (!b.cout) {
+      alertes.push('Une recette de base est introuvable')
+      continue
+    }
+    const n = nombreDeRecettes(b.quantite, b.unite_quantite, b.cout.portions)
+    coutBases += n * b.cout.coutTotal
+    tempsBases += n * b.cout.tempsMin
+    for (const a of b.cout.alertes) {
+      const texte = `${b.nom ?? 'Recette de base'} : ${a}`
+      if (!alertes.includes(texte)) alertes.push(texte)
+    }
+  }
+  coutBases = arrondi2(coutBases)
+
+  if (lignesUtiles.length === 0 && coutMatieres <= 0 && basesUtiles.length === 0) {
     alertes.push('Aucun ingrédient ni coût matières saisi')
   }
 
-  const tempsMin = Number(recette.temps_prepa_min) || 0
+  const tempsPropreMin = Number(recette.temps_prepa_min) || 0
+  const tempsMin = Math.round((tempsPropreMin + tempsBases) * 100) / 100
   if (tempsMin <= 0) alertes.push('Temps de préparation manquant')
 
   const coutEmballage = Number(recette.cout_emballage) || 0
+  const coutMatieresPropre = coutMatieres
+  coutMatieres = arrondi2(coutMatieresPropre + coutBases)
   return {
     recette_id: recette.id,
     coutMatieres,
+    coutMatieresPropre,
+    coutBases,
     source,
     coutEmballage,
     coutTotal: arrondi2(coutMatieres + coutEmballage),
     tempsMin,
+    tempsPropreMin,
     portions: Number(recette.portions) || 1,
     alertes,
   }
 }
 
-/** Calcule le coût de toutes les recettes d'un coup. */
+/**
+ * Calcule le coût de toutes les recettes d'un coup. Une recette qui utilise
+ * des bases est calculée après elles ; une boucle (A utilise B qui utilise A)
+ * est coupée et signalée.
+ */
 export function calculerCoutsRecettes(
   recettes: RecettePourCout[],
   lignes: (LignePourCout & { recette_id: string })[],
-  ingredients: IngredientPourCout[]
+  ingredients: IngredientPourCout[],
+  liens: LienBase[] = []
 ): Map<string, CoutRecette> {
   const indexIng = new Map<string, IngredientPourCout>()
   for (const i of ingredients) indexIng.set(i.id, i)
+
+  const indexRecettes = new Map<string, RecettePourCout>()
+  for (const r of recettes) indexRecettes.set(r.id, r)
 
   const lignesParRecette = new Map<string, LignePourCout[]>()
   for (const l of lignes) {
@@ -146,13 +207,54 @@ export function calculerCoutsRecettes(
     lignesParRecette.set(l.recette_id, liste)
   }
 
-  const resultat = new Map<string, CoutRecette>()
-  for (const r of recettes) {
-    resultat.set(
-      r.id,
-      calculerCoutRecette(r, lignesParRecette.get(r.id) ?? [], indexIng)
-    )
+  const liensParRecette = new Map<string, LienBase[]>()
+  for (const l of liens) {
+    const liste = liensParRecette.get(l.recette_id) ?? []
+    liste.push(l)
+    liensParRecette.set(l.recette_id, liste)
   }
+
+  const resultat = new Map<string, CoutRecette>()
+  const enCours = new Set<string>()
+
+  const calculer = (id: string): CoutRecette | undefined => {
+    const deja = resultat.get(id)
+    if (deja) return deja
+    const r = indexRecettes.get(id)
+    if (!r) return undefined
+
+    enCours.add(id)
+    let boucle = false
+    const bases: BaseUtilisee[] = []
+    for (const l of liensParRecette.get(id) ?? []) {
+      if (enCours.has(l.sous_recette_id)) {
+        // La base utilise (directement ou non) la recette elle-même
+        boucle = true
+        continue
+      }
+      bases.push({
+        quantite: l.quantite,
+        unite_quantite: l.unite_quantite,
+        cout: calculer(l.sous_recette_id),
+        nom: indexRecettes.get(l.sous_recette_id)?.nom,
+      })
+    }
+    enCours.delete(id)
+
+    const cout = calculerCoutRecette(
+      r,
+      lignesParRecette.get(id) ?? [],
+      indexIng,
+      bases
+    )
+    if (boucle) {
+      cout.alertes.push('Deux recettes de base se contiennent l\'une l\'autre')
+    }
+    resultat.set(id, cout)
+    return cout
+  }
+
+  for (const r of recettes) calculer(r.id)
   return resultat
 }
 
@@ -298,4 +400,57 @@ export function calculerRentabiliteCommande(
     lignesAvecRecette,
     lignesValides,
   }
+}
+
+// ---------------------------------------------------------------------------
+// Aides à la saisie d'une commande
+// ---------------------------------------------------------------------------
+
+/**
+ * Prix conseillé pour une ligne de commande : ce qu'il faut demander pour que
+ * cette quantité paie le tarif visé (ingrédients + emballage + temps), arrondi
+ * au franc supérieur. Null si la recette est incomplète (coût ou temps à 0).
+ */
+export function prixConseilleLigne(
+  cout: CoutRecette | undefined,
+  quantite: number,
+  unite: UniteQuantite | null | undefined,
+  /** Part des frais de la commande à couvrir par cette ligne (CHF). */
+  partFrais = 0
+): number | null {
+  if (!cout || cout.coutTotal <= 0 || cout.tempsMin <= 0) return null
+  const n = nombreDeRecettes(quantite, unite, cout.portions)
+  if (n <= 0) return null
+  return Math.ceil(
+    n * (cout.coutTotal + (cout.tempsMin / 60) * TARIF_HORAIRE_VISE) +
+      Math.max(0, Number(partFrais) || 0) -
+      1e-9
+  )
+}
+
+/** Prix unitaire à enregistrer pour qu'une ligne fasse exactement ce total. */
+export function prixUnitairePourTotal(total: number, quantite: number): number {
+  const q = Number(quantite) || 0
+  if (q <= 0) return 0
+  return Math.round((Math.max(0, Number(total) || 0) / q) * 1e6) / 1e6
+}
+
+/** Total d'une ligne, arrondi au centime. */
+export function totalLigne(quantite: number, prixUnitaire: number): number {
+  return arrondi2((Number(quantite) || 0) * (Number(prixUnitaire) || 0))
+}
+
+/**
+ * Statut de paiement déduit de ce qui a été reçu : rien = impayé, tout =
+ * payé, entre les deux = acompte. Évite de le saisir à la main.
+ */
+export function statutPaiementDepuis(
+  total: number,
+  recu: number
+): 'impaye' | 'acompte' | 'paye' {
+  const t = arrondi2(Number(total) || 0)
+  const r = arrondi2(Number(recu) || 0)
+  if (r <= 0) return 'impaye'
+  if (t > 0 && r >= t) return 'paye'
+  return 'acompte'
 }

@@ -47,3 +47,26 @@ export function coutLigneCHF(
   if (qConvertie === null) return null
   return qConvertie * prixUnitaireAchat
 }
+
+/** Unités dans lesquelles on peut dire « j'en ai acheté tant » pour une unité d'achat. */
+export function unitesAchatPossibles(uniteAchat: UniteIngredient): UniteIngredient[] {
+  if (uniteAchat === 'kg' || uniteAchat === 'g') return ['g', 'kg']
+  if (uniteAchat === 'l' || uniteAchat === 'ml') return ['ml', 'l']
+  return [uniteAchat]
+}
+
+/**
+ * Prix unitaire à partir du ticket de caisse : « j'ai payé 3.95 CHF pour
+ * 250 g » donne 15.80 CHF / kg. Null si le calcul est impossible.
+ */
+export function prixUnitaireDepuisAchat(
+  prixPaye: number,
+  quantiteAchetee: number,
+  uniteQuantite: UniteIngredient,
+  uniteAchat: UniteIngredient
+): number | null {
+  if (!(prixPaye > 0) || !(quantiteAchetee > 0)) return null
+  const q = convertirQuantite(quantiteAchetee, uniteQuantite, uniteAchat)
+  if (q === null || q <= 0) return null
+  return Math.round((prixPaye / q) * 10000 + 1e-9) / 10000
+}

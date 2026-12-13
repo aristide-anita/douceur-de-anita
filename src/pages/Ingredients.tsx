@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Plus, Search, Loader2, AlertCircle, Sprout } from 'lucide-react'
+import { Plus, Search, Loader2, AlertCircle, Sprout, Coins } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import type { Ingredient } from '../lib/types'
 import { UNITE_LABELS } from '../lib/types'
@@ -49,13 +49,22 @@ export default function Ingredients() {
             {data ? `${data.length} ingrédient${data.length > 1 ? 's' : ''}` : '…'}
           </p>
         </div>
-        <Link
-          to="/ingredients/nouveau"
-          className="inline-flex items-center gap-2 rounded-2xl bg-warm-brown text-cream px-4 py-2 text-sm font-medium hover:bg-warm-brown/90 min-h-[44px]"
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          Nouvel ingrédient
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            to="/ingredients/prix"
+            className="inline-flex items-center gap-2 rounded-2xl border border-soft-taupe bg-white/60 text-warm-brown px-4 py-2 text-sm font-medium hover:bg-soft-taupe/30 min-h-[44px]"
+          >
+            <Coins className="h-4 w-4" aria-hidden="true" />
+            Mettre les prix à jour
+          </Link>
+          <Link
+            to="/ingredients/nouveau"
+            className="inline-flex items-center gap-2 rounded-2xl bg-warm-brown text-cream px-4 py-2 text-sm font-medium hover:bg-warm-brown/90 min-h-[44px]"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Nouvel ingrédient
+          </Link>
+        </div>
       </header>
 
       <div className="relative mb-4">
