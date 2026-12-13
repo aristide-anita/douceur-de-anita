@@ -46,3 +46,10 @@ end $$;
 --    15 parts) reste exact après enregistrement.
 alter table public.commande_items
   alter column prix_unitaire type numeric(12,6);
+
+-- 3. Photo d'illustration des ingrédients (adresse d'une image, facultative)
+alter table public.ingredients
+  add column if not exists photo_url text;
+
+comment on column public.ingredients.photo_url is
+  'Adresse de la photo d''illustration. Null = pastille avec l''initiale.';

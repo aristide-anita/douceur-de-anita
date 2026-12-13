@@ -5,6 +5,7 @@ import { ArrowLeft, Loader2, AlertCircle, Save, CheckCircle2 } from 'lucide-reac
 import { supabase } from '../lib/supabase'
 import type { Ingredient } from '../lib/types'
 import { UNITE_LABELS } from '../lib/types'
+import VignetteIngredient from '../components/VignetteIngredient'
 
 /**
  * Tous les prix sur un seul écran : on tape les prix à la suite, puis on
@@ -149,6 +150,7 @@ export default function PrixIngredients() {
                     (change ? 'bg-dusty-pink/10' : '')
                   }
                 >
+                  <VignetteIngredient nom={i.nom} photoUrl={i.photo_url} taille="sm" />
                   <label
                     htmlFor={'prix-' + i.id}
                     className="flex-1 min-w-0 text-sm text-warm-brown truncate"

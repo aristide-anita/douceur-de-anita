@@ -5,6 +5,7 @@ import { Plus, Search, Loader2, AlertCircle, Sprout, Coins } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import type { Ingredient } from '../lib/types'
 import { UNITE_LABELS } from '../lib/types'
+import VignetteIngredient from '../components/VignetteIngredient'
 
 function formatCHF(n: number, fraction = 2): string {
   return new Intl.NumberFormat('fr-CH', {
@@ -144,8 +145,9 @@ export default function Ingredients() {
                 to={`/ingredients/${i.id}`}
                 className="card block hover:shadow-md transition focus:outline-none focus:ring-2 focus:ring-dusty-pink/50 p-5"
               >
-                <div className="flex items-start justify-between gap-3 mb-2">
-                  <h3 className="font-serif text-lg text-warm-brown truncate">
+                <div className="flex items-center gap-3 mb-3">
+                  <VignetteIngredient nom={i.nom} photoUrl={i.photo_url} />
+                  <h3 className="font-serif text-lg text-warm-brown truncate flex-1 min-w-0">
                     {i.nom}
                   </h3>
                   <span className="text-xs px-2 py-0.5 rounded-full bg-soft-taupe/40 text-warm-brown/80 whitespace-nowrap">

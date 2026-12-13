@@ -6,6 +6,8 @@ import { supabase } from '../lib/supabase'
 import type { Ingredient, UniteIngredient } from '../lib/types'
 import { UNITE_LABELS } from '../lib/types'
 import AidePrixTicket from '../components/AidePrixTicket'
+import VignetteIngredient from '../components/VignetteIngredient'
+import PhotoUpload from '../components/PhotoUpload'
 
 function lireErreur(err: unknown): string {
   const e = err as {
@@ -32,6 +34,7 @@ export default function FicheIngredient() {
   const [unite, setUnite] = useState<UniteIngredient>('g')
   const [prix, setPrix] = useState<string>('0')
   const [note, setNote] = useState('')
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null)
   const [actif, setActif] = useState(true)
 
   const { data, isLoading, error } = useQuery<Ingredient>({
@@ -53,6 +56,7 @@ export default function FicheIngredient() {
     setNom(data.nom ?? '')
     setUnite(data.unite_achat)
     setPrix(String(data.prix_unitaire_chf ?? 0))
+    setPhotoUrl(data.photo_url ?? null)
     setNote(data.note ?? '')
     setActif(!!data.actif)
   }, [data])
@@ -67,6 +71,7 @@ export default function FicheIngredient() {
           nom: nom.trim(),
           unite_achat: unite,
           prix_unitaire_chf: Number(prix) || 0,
+          photo_url: photoUrl,
           note: note.trim() || null,
           actif,
           modifie_le: new Date().toISOString(),
@@ -147,13 +152,16 @@ export default function FicheIngredient() {
         Retour aux ingrédients
       </Link>
 
-      <header className="mb-8">
-        <h1 className="font-serif text-3xl sm:text-4xl tracking-tight">
-          {data.nom}
-        </h1>
-        <p className="text-sm text-warm-brown/60 mt-1">
-          {UNITE_LABELS[data.unite_achat]} · {data.prix_unitaire_chf.toFixed(2)} CHF
-        </p>
+      <header className="mb-8 flex items-center gap-4">
+        <VignetteIngredient nom={data.nom} photoUrl={photoUrl} taille="lg" />
+        <div className="min-w-0">
+          <h1 className="font-serif text-3xl sm:text-4xl tracking-tight">
+            {data.nom}
+          </h1>
+          <p className="text-sm text-warm-brown/60 mt-1">
+            {UNITE_LABELS[data.unite_achat]} · {data.prix_unitaire_chf.toFixed(2)} CHF
+          </p>
+        </div>
       </header>
 
       <form
@@ -218,6 +226,28 @@ export default function FicheIngredient() {
                 rows={3}
               />
             </label>
+            <div className="sm:col-span-2">
+              <PhotoUpload
+                label="Ma propre photo (facultatif, remplace l'illustration)"
+                value={
+                  photoUrl && photoUrl.includes('/storage/v1/object/')
+                    ? [photoUrl]
+                    : []
+                }
+                onChange={(urls) =>
+                  setPhotoUrl(urls.length > 0 ? urls[urls.length - 1] : null)
+                }
+              />
+              {photoUrl && (
+                <button
+                  type="button"
+                  onClick={() => setPhotoUrl(null)}
+                  className="mt-2 text-sm text-warm-brown/70 underline underline-offset-4 hover:text-warm-brown"
+                >
+                  Retirer la photo
+                </button>
+              )}
+            </div>
             <label className="inline-flex items-center gap-2 cursor-pointer sm:col-span-2">
               <input
                 type="checkbox"

@@ -207,6 +207,8 @@ export interface Ingredient {
   stock_actuel: number
   stock_minimum: number
   note: string | null
+  /** Photo d'illustration (adresse d'une image). Null = pastille avec l'initiale. */
+  photo_url: string | null
   actif: boolean
   cree_par: string | null
   cree_le: string
