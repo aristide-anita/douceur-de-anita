@@ -26,6 +26,9 @@ export type UniteIngredient =
   | 'ml'
   | 'l'
   | 'piece'
+  | 'paquet'
+  | 'boite'
+  | 'sachet'
   | 'cuillere'
   | 'pincee'
 
@@ -125,6 +128,10 @@ export interface Commande {
   statut_paiement: StatutPaiement
   prix_total: number
   acompte_recu: number
+  /** Heures réellement passées sur la commande. Null = pas encore saisies. */
+  heures_passees: number | null
+  /** Frais propres à la commande (décor spécial, déplacement…), en CHF. */
+  frais_supplementaires: number
   note_interne: string | null
   note_client: string | null
   cree_par: string | null
@@ -136,12 +143,23 @@ export interface CommandeAvecClient extends Commande {
   client: Pick<Client, 'id' | 'nom' | 'telephone'> | null
 }
 
+/** Dans quoi la quantité d'un article de commande est comptée. */
+export type UniteQuantite = 'recette' | 'part'
+
+export const UNITE_QUANTITE_LABELS: Record<UniteQuantite, string> = {
+  recette: 'recette(s)',
+  part: 'part(s)',
+}
+
 export interface CommandeItem {
   id: string
   commande_id: string
   recette_id: string | null
   nom_libre: string | null
+  /** Quantité commandée, exprimée dans `unite_quantite`. */
   quantite: number
+  /** 'recette' = recettes entières (1, 1.5…) ; 'part' = parts ou pièces. */
+  unite_quantite: UniteQuantite
   prix_unitaire: number
   note: string | null
   ordre: number
@@ -205,6 +223,9 @@ export const UNITE_LABELS: Record<UniteIngredient, string> = {
   ml: 'ml',
   l: 'l',
   piece: 'pièce',
+  paquet: 'paquet',
+  boite: 'boîte',
+  sachet: 'sachet',
   cuillere: 'cuillère',
   pincee: 'pincée',
 }

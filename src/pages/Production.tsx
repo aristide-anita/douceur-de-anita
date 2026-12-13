@@ -351,15 +351,20 @@ export default function Production() {
                       </h3>
                       <p className="text-sm text-warm-brown/60 mt-0.5">
                         <strong className="text-warm-brown">
-                          {r.quantite_totale}
+                          {r.quantite_totale.toLocaleString('fr-CH', {
+                            maximumFractionDigits: 2,
+                          })}
                         </strong>{' '}
-                        à préparer
-                        {r.fournees !== undefined && r.fournees > 0 && (
+                        {r.recette_id
+                          ? `recette${r.quantite_totale >= 2 ? 's' : ''} à préparer`
+                          : 'à préparer'}
+                        {r.parts !== undefined && r.parts > 0 && (
                           <>
-                            {' '}· {r.fournees.toLocaleString('fr-CH', {
-                              maximumFractionDigits: 2,
+                            {' '}· ≈{' '}
+                            {r.parts.toLocaleString('fr-CH', {
+                              maximumFractionDigits: 1,
                             })}{' '}
-                            fournée{r.fournees > 1 ? 's' : ''}
+                            part{r.parts >= 2 ? 's' : ''}
                           </>
                         )}
                         {r.temps_total_min !== undefined &&
@@ -397,7 +402,10 @@ export default function Production() {
                           </span>
                         </span>
                         <span className="font-medium text-warm-brown tabular-nums">
-                          × {l.quantite}
+                          ×{' '}
+                          {l.quantite.toLocaleString('fr-CH', {
+                            maximumFractionDigits: 2,
+                          })}
                         </span>
                       </li>
                     ))}

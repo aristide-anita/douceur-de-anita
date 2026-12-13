@@ -16,7 +16,23 @@ import {
   StatutCommande,
   STATUT_COMMANDE_LABELS,
   STATUT_PAIEMENT_LABELS,
+  type UniteQuantite,
 } from '../lib/types'
+import { calculerRentabiliteCommande } from '../lib/rentabilite'
+import { useCoutsRecettes } from '../lib/useCoutsRecettes'
+import { PastilleFeu } from '../components/CarteRentabilite'
+
+/** Commande de la liste, avec ce qu'il faut pour savoir si elle paie. */
+interface CommandeListe extends CommandeAvecClient {
+  items:
+    | {
+        recette_id: string | null
+        quantite: number
+        unite_quantite: UniteQuantite | null
+        prix_unitaire: number
+      }[]
+    | null
+}
 
 type FiltreStatut = 'toutes' | StatutCommande
 
@@ -72,16 +88,21 @@ export default function Commandes() {
   const [filtre, setFiltre] = useState<FiltreStatut>('toutes')
   const [recherche, setRecherche] = useState('')
 
-  const { data, isLoading, error } = useQuery<CommandeAvecClient[]>({
+  // Coût des recettes, recalculé depuis les ingrédients au prix du jour
+  const { couts } = useCoutsRecettes()
+
+  const { data, isLoading, error } = useQuery<CommandeListe[]>({
     queryKey: ['commandes'],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
-        .select('*, client:clients(id, nom, telephone)')
+        .select(
+          '*, client:clients(id, nom, telephone), items:commande_items(recette_id, quantite, unite_quantite, prix_unitaire)'
+        )
         .order('date_evenement', { ascending: false })
         .limit(200)
       if (error) throw error
-      return (data ?? []) as CommandeAvecClient[]
+      return (data ?? []) as unknown as CommandeListe[]
     },
   })
 
@@ -283,6 +304,24 @@ export default function Commandes() {
                       Acompte : {formatCHF(Number(c.acompte_recu))}
                     </p>
                   )}
+                  {(() => {
+                    const r = calculerRentabiliteCommande(
+                      c.items ?? [],
+                      couts,
+                      {
+                        frais: c.frais_supplementaires,
+                        heuresPassees: c.heures_passees,
+                      }
+                    )
+                    return (
+                      <p className="text-xs text-warm-brown/70 mt-1 flex items-center gap-1.5">
+                        <PastilleFeu feu={r.feu} titre={r.message} />
+                        {r.gainHoraire !== null
+                          ? `${Math.round(r.gainHoraire)} CHF de l'heure${r.heuresReelles ? '' : ' (prévision)'}`
+                          : 'Gain à compléter'}
+                      </p>
+                    )
+                  })()}
                 </div>
                 <label
                   className="text-sm"

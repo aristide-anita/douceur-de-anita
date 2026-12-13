@@ -11,13 +11,22 @@ import {
   StatutPaiement,
   STATUT_COMMANDE_LABELS,
   STATUT_PAIEMENT_LABELS,
+  UNITE_QUANTITE_LABELS,
+  type UniteQuantite,
 } from '../lib/types'
+import {
+  calculerRentabiliteCommande,
+  nombreDeRecettes,
+} from '../lib/rentabilite'
+import { useCoutsRecettes } from '../lib/useCoutsRecettes'
+import CarteRentabilite from '../components/CarteRentabilite'
 
 interface LigneArticle {
   id: string
   recette_id: string | null
   designation: string
   quantite: number
+  unite_quantite: UniteQuantite
   prix_unitaire: number
   note: string
 }
@@ -28,6 +37,7 @@ function nouvelleLigne(): LigneArticle {
     recette_id: null,
     designation: '',
     quantite: 1,
+    unite_quantite: 'recette',
     prix_unitaire: 0,
     note: '',
   }
@@ -36,6 +46,20 @@ function nouvelleLigne(): LigneArticle {
 function genererNumeroCommande(): string {
   const rand = Date.now().toString(36).toUpperCase().slice(-6)
   return `C-${rand}`
+}
+
+/** « = 15 parts » ou « = 1.5 recette », pour vérifier d'un coup d'œil. */
+function equivalenceQuantite(
+  quantite: number,
+  unite: UniteQuantite,
+  portions: number
+): string {
+  const n = nombreDeRecettes(quantite, unite, portions)
+  const fmt = (x: number) =>
+    x.toLocaleString('fr-CH', { maximumFractionDigits: 2 })
+  return unite === 'part'
+    ? `= ${fmt(n)} recette${n >= 2 ? 's' : ''}`
+    : `= ${fmt(n * portions)} part${n * portions >= 2 ? 's' : ''}`
 }
 
 function formatCHF(n: number): string {
@@ -108,6 +132,60 @@ export default function NouvelleCommande() {
     [lignes]
   )
 
+  // Frais propres à la commande et heures réellement passées
+  const [fraisSupp, setFraisSupp] = useState<string>('0')
+  const [heuresPassees, setHeuresPassees] = useState<string>('')
+
+  // Coût des recettes, recalculé depuis les ingrédients au prix du jour
+  const { couts } = useCoutsRecettes()
+
+  const rentabilite = useMemo(
+    () =>
+      calculerRentabiliteCommande(
+        lignes.filter((l) => l.designation.trim().length > 0),
+        couts,
+        { frais: Number(fraisSupp), heuresPassees: Number(heuresPassees) }
+      ),
+    [lignes, couts, fraisSupp, heuresPassees]
+  )
+
+  const alertesRecettes = useMemo(() => {
+    const vues = new Set<string>()
+    const liste: string[] = []
+    for (const l of lignes) {
+      if (!l.recette_id || vues.has(l.recette_id)) continue
+      vues.add(l.recette_id)
+      const c = couts.get(l.recette_id)
+      if (!c) continue
+      const nom =
+        (recettes ?? []).find((r) => r.id === l.recette_id)?.nom ??
+        l.designation
+      for (const a of c.alertes) liste.push(`${nom} : ${a}`)
+    }
+    return liste
+  }, [lignes, couts, recettes])
+
+  // Changer d'unité change le sens du prix unitaire : on le convertit
+  // (prix de la recette ↔ prix de la part) pour garder la même base.
+  const changerUnite = (lid: string, unite: UniteQuantite) => {
+    setLignes((prev) =>
+      prev.map((l) => {
+        if (l.id !== lid || l.unite_quantite === unite) return l
+        const portions = l.recette_id
+          ? (couts.get(l.recette_id)?.portions ?? 1)
+          : 1
+        const prix = Number(l.prix_unitaire) || 0
+        const converti =
+          unite === 'part' ? prix / portions : prix * portions
+        return {
+          ...l,
+          unite_quantite: unite,
+          prix_unitaire: Math.round(converti * 100) / 100,
+        }
+      })
+    )
+  }
+
   const majLigne = (id: string, champ: keyof LigneArticle, valeur: unknown) => {
     setLignes((prev) =>
       prev.map((l) => (l.id === id ? { ...l, [champ]: valeur } : l))
@@ -134,6 +212,7 @@ export default function NouvelleCommande() {
               ...l,
               recette_id: r.id,
               designation: r.nom,
+              unite_quantite: 'recette',
               prix_unitaire: Number(r.prix_vente) || 0,
             }
           : l
@@ -201,6 +280,9 @@ export default function NouvelleCommande() {
           statut_paiement: statutPaiement,
           prix_total: total,
           acompte_recu: Number(acompteRecu) || 0,
+          frais_supplementaires: Math.max(0, Number(fraisSupp) || 0),
+          heures_passees:
+            Number(heuresPassees) > 0 ? Number(heuresPassees) : null,
           note_interne: noteInterne.trim() || null,
           note_client: noteClient.trim() || null,
           cree_par: user?.id ?? null,
@@ -214,7 +296,8 @@ export default function NouvelleCommande() {
         commande_id: cmd.id,
         recette_id: l.recette_id,
         nom_libre: l.designation.trim(),
-        quantite: Number(l.quantite) || 1,
+        quantite: Number(l.quantite) > 0 ? Number(l.quantite) : 1,
+        unite_quantite: l.recette_id ? l.unite_quantite : 'recette',
         prix_unitaire: Number(l.prix_unitaire) || 0,
         note: l.note.trim() || null,
         ordre: i,
@@ -229,6 +312,7 @@ export default function NouvelleCommande() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['commandes'] })
       qc.invalidateQueries({ queryKey: ['clients'] })
+      qc.invalidateQueries({ queryKey: ['dashboard'] })
       navigate('/commandes')
     },
     onError: (err: unknown) => {
@@ -449,7 +533,7 @@ export default function NouvelleCommande() {
                 <div className="grid gap-3 sm:grid-cols-6">
                   <label className="block sm:col-span-6">
                     <span className="text-sm text-warm-brown/80 mb-1.5 inline-block">
-                      Recette (optionnel — pré-remplit le prix)
+                      Recette (pré-remplit le prix et permet de calculer le gain)
                     </span>
                     <select
                       value={l.recette_id ?? ''}
@@ -485,14 +569,42 @@ export default function NouvelleCommande() {
                     </span>
                     <input
                       type="number"
-                      min={1}
-                      step={1}
+                      min={0}
+                      step="any"
+                      inputMode="decimal"
                       value={l.quantite}
                       onChange={(e) =>
                         majLigne(l.id, 'quantite', Number(e.target.value))
                       }
                       className="input-field"
                     />
+                    {l.recette_id && (
+                      <select
+                        value={l.unite_quantite}
+                        onChange={(e) =>
+                          changerUnite(l.id, e.target.value as UniteQuantite)
+                        }
+                        aria-label="Unité de la quantité"
+                        className="input-field mt-1 text-sm"
+                      >
+                        {(Object.keys(UNITE_QUANTITE_LABELS) as UniteQuantite[]).map(
+                          (u) => (
+                            <option key={u} value={u}>
+                              {UNITE_QUANTITE_LABELS[u]}
+                            </option>
+                          )
+                        )}
+                      </select>
+                    )}
+                    {l.recette_id && couts.get(l.recette_id) && (
+                      <span className="block text-xs text-warm-brown/60 mt-1">
+                        {equivalenceQuantite(
+                          l.quantite,
+                          l.unite_quantite,
+                          couts.get(l.recette_id)!.portions
+                        )}
+                      </span>
+                    )}
                   </label>
                   <label className="block">
                     <span className="text-sm text-warm-brown/80 mb-1.5 inline-block">
@@ -540,6 +652,18 @@ export default function NouvelleCommande() {
             </span>
           </div>
         </section>
+
+        {/* Rentabilité : ce qui reste et ce que ça paie de l'heure */}
+        <CarteRentabilite
+          rentabilite={rentabilite}
+          frais={fraisSupp}
+          onFraisChange={setFraisSupp}
+          heuresPassees={heuresPassees}
+          onHeuresPasseesChange={setHeuresPassees}
+          alertes={alertesRecettes}
+          disabled={enregistrer.isPending}
+          classeInput="input-field"
+        />
 
         {/* Statuts & paiement */}
         <section className="card">

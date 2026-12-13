@@ -10,6 +10,8 @@ import {
   ImageIcon,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { gainHoraireRecette, type CoutRecette } from '../lib/rentabilite'
+import { useCoutsRecettes } from '../lib/useCoutsRecettes'
 import { Recette, CategorieRecette } from '../lib/types'
 
 const CATEGORIE_LABELS: Record<CategorieRecette, string> = {
@@ -36,13 +38,20 @@ function formatCHF(n: number): string {
   }).format(n)
 }
 
-function calculerMarge(r: Recette): { brut: number; pct: number } {
-  const cout =
-    Number(r.cout_matieres_forfait || 0) + Number(r.cout_emballage || 0)
+/** Ce qui reste au prix de vente, avec le coût recalculé depuis les ingrédients. */
+function calculerMarge(
+  r: Recette,
+  cout: CoutRecette | undefined
+): { brut: number; gainHoraire: number | null; incomplete: boolean } {
+  const coutTotal = cout
+    ? cout.coutTotal
+    : Number(r.cout_matieres_forfait || 0) + Number(r.cout_emballage || 0)
   const prix = Number(r.prix_vente || 0)
-  const brut = prix - cout
-  const pct = prix > 0 ? (brut / prix) * 100 : 0
-  return { brut, pct }
+  return {
+    brut: prix - coutTotal,
+    gainHoraire: cout && coutTotal > 0 ? gainHoraireRecette(cout, prix) : null,
+    incomplete: !!cout && cout.alertes.length > 0,
+  }
 }
 
 export default function Recettes() {
@@ -50,6 +59,8 @@ export default function Recettes() {
   const [categorieFiltre, setCategorieFiltre] = useState<
     CategorieRecette | 'toutes'
   >('toutes')
+
+  const { couts } = useCoutsRecettes()
 
   const { data, isLoading, error } = useQuery<Recette[]>({
     queryKey: ['recettes'],
@@ -199,7 +210,10 @@ export default function Recettes() {
       {affichees > 0 && (
         <ul className="grid gap-4 sm:grid-cols-2">
           {recettesFiltrees.map((r) => {
-            const { brut, pct } = calculerMarge(r)
+            const { brut, gainHoraire, incomplete } = calculerMarge(
+              r,
+              couts.get(r.id)
+            )
             const margePositive = brut >= 0
             const vignette = r.photos?.[0] ?? r.photo_url
             const nbPhotos = r.photos?.length ?? 0
@@ -278,7 +292,9 @@ export default function Recettes() {
                         </p>
                       </div>
                       <div className="text-right">
-                        <p className="text-xs text-warm-brown/60">Marge</p>
+                        <p className="text-xs text-warm-brown/60">
+                          Ce qui me reste
+                        </p>
                         <p
                           className={
                             'font-medium ' +
@@ -287,11 +303,19 @@ export default function Recettes() {
                               : 'text-alert-red')
                           }
                         >
-                          {formatCHF(brut)}{' '}
-                          <span className="text-xs text-warm-brown/60">
-                            ({pct.toFixed(0)}%)
-                          </span>
+                          {formatCHF(brut)}
+                          {gainHoraire !== null && (
+                            <span className="text-xs text-warm-brown/60">
+                              {' '}
+                              · {Math.round(gainHoraire)} CHF/h
+                            </span>
+                          )}
                         </p>
+                        {incomplete && (
+                          <p className="text-xs text-caramel mt-0.5">
+                            Recette à compléter
+                          </p>
+                        )}
                       </div>
                     </div>
                   </div>

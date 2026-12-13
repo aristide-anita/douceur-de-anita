@@ -13,6 +13,9 @@ import {
   Clock,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { nombreDeRecettes } from '../lib/rentabilite'
+import { useCoutsRecettes } from '../lib/useCoutsRecettes'
+import type { UniteQuantite } from '../lib/types'
 import type {
   StatutCommande,
 } from '../lib/types'
@@ -56,12 +59,11 @@ function moisShort(d: Date): string {
 
 interface RecetteMini {
   nom: string
-  cout_matieres_forfait: number
-  cout_emballage: number
 }
 
 interface ItemAvecRecette {
   quantite: number
+  unite_quantite: UniteQuantite | null
   prix_unitaire: number
   recette_id: string | null
   recette: RecetteMini | RecetteMini[] | null
@@ -77,6 +79,7 @@ interface CommandeFinance {
   id: string
   numero_commande: string | null
   prix_total: number
+  frais_supplementaires: number | null
   statut: StatutCommande
   statut_paiement: 'impaye' | 'acompte' | 'paye'
   date_evenement: string
@@ -111,16 +114,19 @@ export default function Finances() {
   const now = new Date()
   const debutFenetre = startOfMonth(addMonths(now, -5))
 
+  // Coût des recettes, recalculé depuis les ingrédients au prix du jour
+  const { couts } = useCoutsRecettes()
+
   const { data, isLoading, error } = useQuery<CommandeFinance[]>({
     queryKey: ['finances', 'commandes', monthKey(debutFenetre)],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
         .select(
-          `id, numero_commande, prix_total, statut, statut_paiement, date_evenement, cree_le,
+          `id, numero_commande, prix_total, frais_supplementaires, statut, statut_paiement, date_evenement, cree_le,
            items:commande_items(
-             quantite, prix_unitaire, recette_id,
-             recette:recettes(nom, cout_matieres_forfait, cout_emballage)
+             quantite, unite_quantite, prix_unitaire, recette_id,
+             recette:recettes(nom)
            )`
         )
         .gte('date_evenement', ymd(debutFenetre))
@@ -149,16 +155,17 @@ export default function Finances() {
   const stats = useMemo(() => {
     const moisCourantKey = monthKey(now)
 
-    // Coût d'une commande (sur articles liés à une recette)
+    // Coût d'une commande : recettes liées (ingrédients + emballage, au prix
+    // du jour) + frais propres à la commande
     const coutCommande = (c: CommandeFinance): number => {
-      let total = 0
+      let total = Number(c.frais_supplementaires ?? 0)
       for (const it of c.items ?? []) {
-        const r = pickRecette(it.recette)
-        if (it.recette_id && r) {
+        if (!it.recette_id) continue
+        const cout = couts.get(it.recette_id)
+        if (cout) {
           total +=
-            it.quantite *
-            (Number(r.cout_matieres_forfait ?? 0) +
-              Number(r.cout_emballage ?? 0))
+            nombreDeRecettes(it.quantite, it.unite_quantite, cout.portions) *
+            cout.coutTotal
         }
       }
       return total
@@ -218,7 +225,12 @@ export default function Finances() {
         const k = it.recette_id
         if (!agg[k]) agg[k] = { nom: r.nom, ca: 0, qte: 0 }
         agg[k].ca += Number(it.prix_unitaire ?? 0) * Number(it.quantite ?? 0)
-        agg[k].qte += Number(it.quantite ?? 0)
+        // Ramené en recettes, pour ne pas additionner des parts et des recettes
+        agg[k].qte += nombreDeRecettes(
+          it.quantite,
+          it.unite_quantite,
+          couts.get(k)?.portions
+        )
       }
     }
     const topRecettes = Object.values(agg)
@@ -238,7 +250,7 @@ export default function Finances() {
       caMaxMois,
       topRecettes,
     }
-  }, [data, now])
+  }, [data, now, couts])
 
   const pipelineStats = useMemo(() => {
     const byStatut: Record<string, { count: number; ca: number }> = {}
@@ -305,11 +317,11 @@ export default function Finances() {
         />
         <KpiCard
           icon={<Wallet className="h-5 w-5" />}
-          label="Marge brute"
+          label="Ce qui me reste"
           value={chf(stats.margeBrute)}
           hint={
             stats.ca > 0
-              ? `${stats.margePct.toFixed(1)} % du CA`
+              ? `${stats.margePct.toFixed(1)} % du CA, après ingrédients et frais`
               : 'Pas de CA ce mois'
           }
           accent={stats.margeBrute >= 0 ? 'emerald' : 'red'}
@@ -474,8 +486,11 @@ export default function Finances() {
                       />
                     </div>
                     <div className="text-xs text-warm-brown/60">
-                      {r.qte} unité{r.qte > 1 ? 's' : ''} vendue
-                      {r.qte > 1 ? 's' : ''}
+                      {r.qte.toLocaleString('fr-CH', {
+                        maximumFractionDigits: 2,
+                      })}{' '}
+                      recette{r.qte >= 2 ? 's' : ''} vendue
+                      {r.qte >= 2 ? 's' : ''}
                     </div>
                   </li>
                 )

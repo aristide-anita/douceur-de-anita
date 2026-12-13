@@ -15,6 +15,8 @@ import {
   AlertCircle,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { calculerRentabiliteCommande } from '../lib/rentabilite'
+import { useCoutsRecettes } from '../lib/useCoutsRecettes'
 
 // ----------- Types locaux -----------
 
@@ -39,6 +41,16 @@ interface CommandeImpayee {
 
 interface CommandeMoisDB {
   prix_total: number
+  frais_supplementaires: number | null
+  heures_passees: number | null
+  items:
+    | {
+        recette_id: string | null
+        quantite: number
+        unite_quantite: 'recette' | 'part' | null
+        prix_unitaire: number
+      }[]
+    | null
 }
 
 function pickClient(c: ClientMini | ClientMini[] | null): ClientMini | null {
@@ -244,33 +256,65 @@ function ImpayesCard() {
 
 // ----------- Card 3 : Ce mois-ci -----------
 
-interface MoisData {
-  total: number
-  count: number
-}
-
 function MoisCard() {
   const today = new Date()
   const start = startOfMonth(today)
   const end = endOfMonth(today)
   const moisLabel = format(today, 'MMMM', { locale: fr })
 
-  const { data, isLoading, error } = useQuery<MoisData>({
+  // Coût des recettes, recalculé depuis les ingrédients au prix du jour
+  const { couts } = useCoutsRecettes()
+
+  const { data: rows, isLoading, error } = useQuery<CommandeMoisDB[]>({
     queryKey: ['dashboard', 'mois', ymd(start), ymd(end)],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
-        .select('prix_total')
+        .select(
+          'prix_total, frais_supplementaires, heures_passees, items:commande_items(recette_id, quantite, unite_quantite, prix_unitaire)'
+        )
         .gte('date_evenement', ymd(start))
         .lte('date_evenement', ymd(end))
         .neq('statut', 'annulee')
       if (error) throw error
-      const rows = (data ?? []) as CommandeMoisDB[]
-      const total = rows.reduce((s, r) => s + Number(r.prix_total ?? 0), 0)
-      return { total, count: rows.length }
+      return (data ?? []) as unknown as CommandeMoisDB[]
     },
     staleTime: 60_000,
   })
+
+  // Ce qui reste sur le mois : prix des commandes moins ingrédients,
+  // emballage et frais ; et ce que ça paie de l'heure.
+  const data = rows
+    ? rows.reduce(
+        (acc, c) => {
+          const r = calculerRentabiliteCommande(c.items ?? [], couts, {
+            frais: c.frais_supplementaires,
+            heuresPassees: c.heures_passees,
+          })
+          const prix = Number(c.prix_total ?? 0)
+          acc.total += prix
+          acc.reste += prix - r.coutRecettes - r.frais
+          if (r.gainHoraire === null) {
+            acc.incompletes += 1
+          } else {
+            // Le gain horaire ne porte que sur les commandes calculables
+            acc.resteCalculable += r.reste
+            acc.heures += r.heures
+          }
+          return acc
+        },
+        {
+          total: 0,
+          reste: 0,
+          resteCalculable: 0,
+          heures: 0,
+          incompletes: 0,
+          count: rows.length,
+        }
+      )
+    : undefined
+  const gainHoraire =
+    data && data.heures > 0 ? data.resteCalculable / data.heures : null
 
   return (
     <article className="card">
@@ -301,13 +345,30 @@ function MoisCard() {
         </p>
       ) : (
         <div className="mt-2">
-          <p className="font-serif text-3xl tabular-nums">
-            {chf(data.total)}
+          <p className="text-xs text-warm-brown/60">Ce qui me reste</p>
+          <p
+            className={
+              'font-serif text-3xl tabular-nums ' +
+              (data.reste >= 0 ? '' : 'text-alert-red')
+            }
+          >
+            {chf(data.reste)}
           </p>
           <p className="text-sm text-warm-brown/70">
-            {data.count} commande{data.count > 1 ? 's' : ''} en{' '}
-            <span className="capitalize">{moisLabel}</span>
+            sur {chf(data.total)} de commandes ({data.count} en{' '}
+            <span className="capitalize">{moisLabel}</span>)
           </p>
+          {gainHoraire !== null && (
+            <p className="text-sm text-warm-brown/70 mt-1">
+              ≈ {Math.round(gainHoraire)} CHF de l'heure
+            </p>
+          )}
+          {data.incompletes > 0 && (
+            <p className="text-xs text-caramel mt-1">
+              {data.incompletes} commande{data.incompletes > 1 ? 's' : ''} à
+              compléter (recette ou coût manquant)
+            </p>
+          )}
         </div>
       )}
     </article>

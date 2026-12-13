@@ -27,7 +27,8 @@ export default function NouvelIngredient() {
   const { user } = useAuth()
 
   const [nom, setNom] = useState('')
-  const [unite, setUnite] = useState<UniteIngredient>('g')
+  // Par défaut au kilo : c'est le prix affiché en magasin
+  const [unite, setUnite] = useState<UniteIngredient>('kg')
   const [prix, setPrix] = useState<string>('0')
   const [note, setNote] = useState('')
   const [erreur, setErreur] = useState<string | null>(null)

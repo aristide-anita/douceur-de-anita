@@ -23,12 +23,20 @@ import {
   StatutPaiement,
   STATUT_COMMANDE_LABELS,
   STATUT_PAIEMENT_LABELS,
+  UNITE_QUANTITE_LABELS,
+  type UniteQuantite,
 } from '../lib/types'
 import {
   genererFacturePDF,
   telechargerBlob,
   texteFacture,
 } from '../lib/facture'
+import {
+  calculerRentabiliteCommande,
+  nombreDeRecettes,
+} from '../lib/rentabilite'
+import { useCoutsRecettes } from '../lib/useCoutsRecettes'
+import CarteRentabilite from '../components/CarteRentabilite'
 
 interface LigneArticle {
   id: string // local uuid (UI key)
@@ -36,6 +44,7 @@ interface LigneArticle {
   recette_id: string | null
   designation: string
   quantite: number
+  unite_quantite: UniteQuantite
   prix_unitaire: number
   note: string
 }
@@ -55,9 +64,24 @@ function ligneVide(): LigneArticle {
     recette_id: null,
     designation: '',
     quantite: 1,
+    unite_quantite: 'recette',
     prix_unitaire: 0,
     note: '',
   }
+}
+
+/** « = 15 parts » ou « = 1.5 recette », pour vérifier d'un coup d'œil. */
+function equivalenceQuantite(
+  quantite: number,
+  unite: UniteQuantite,
+  portions: number
+): string {
+  const n = nombreDeRecettes(quantite, unite, portions)
+  const fmt = (x: number) =>
+    x.toLocaleString('fr-CH', { maximumFractionDigits: 2 })
+  return unite === 'part'
+    ? `= ${fmt(n)} recette${n >= 2 ? 's' : ''}`
+    : `= ${fmt(n * portions)} part${n * portions >= 2 ? 's' : ''}`
 }
 
 function formatCHF(n: number): string {
@@ -97,6 +121,8 @@ export default function FicheCommande() {
   const [statut, setStatut] = useState<StatutCommande>('brouillon')
   const [statutPaiement, setStatutPaiement] = useState<StatutPaiement>('impaye')
   const [acompteRecu, setAcompteRecu] = useState<string>('0')
+  const [fraisSupp, setFraisSupp] = useState<string>('0')
+  const [heuresPassees, setHeuresPassees] = useState<string>('')
   const [noteInterne, setNoteInterne] = useState('')
   const [noteClient, setNoteClient] = useState('')
   const [lignes, setLignes] = useState<LigneArticle[]>([])
@@ -134,6 +160,9 @@ export default function FicheCommande() {
     },
   })
 
+  // Coût des recettes, recalculé depuis les ingrédients au prix du jour
+  const { couts } = useCoutsRecettes()
+
   // Pré-remplir le formulaire au chargement
   useEffect(() => {
     if (!data) return
@@ -143,6 +172,12 @@ export default function FicheCommande() {
     setStatut(data.statut)
     setStatutPaiement(data.statut_paiement)
     setAcompteRecu(String(data.acompte_recu ?? 0))
+    setFraisSupp(String(data.frais_supplementaires ?? 0))
+    setHeuresPassees(
+      data.heures_passees === null || data.heures_passees === undefined
+        ? ''
+        : String(data.heures_passees)
+    )
     setNoteInterne(data.note_interne || '')
     setNoteClient(data.note_client || '')
     const items = (data.items || []).slice().sort((a, b) => a.ordre - b.ordre)
@@ -154,6 +189,7 @@ export default function FicheCommande() {
             recette_id: it.recette_id ?? null,
             designation: it.nom_libre || '',
             quantite: Number(it.quantite) || 1,
+            unite_quantite: it.unite_quantite === 'part' ? 'part' : 'recette',
             prix_unitaire: Number(it.prix_unitaire) || 0,
             note: it.note || '',
           }))
@@ -171,37 +207,33 @@ export default function FicheCommande() {
     [lignes]
   )
 
-  // Marge estimée à partir des recettes liées
-  const marge = useMemo(() => {
-    const recById = new Map<string, Recette>()
-    for (const r of recettes ?? []) recById.set(r.id, r)
-    let coutTotal = 0
-    let lignesAvecRecette = 0
-    let lignesValides = 0
+  // Ce que la commande laisse et ce qu'elle paie de l'heure
+  const rentabilite = useMemo(
+    () =>
+      calculerRentabiliteCommande(
+        lignes.filter((l) => l.designation.trim().length > 0),
+        couts,
+        { frais: Number(fraisSupp), heuresPassees: Number(heuresPassees) }
+      ),
+    [lignes, couts, fraisSupp, heuresPassees]
+  )
+
+  // Ce qui manque dans les recettes utilisées (prix, temps…)
+  const alertesRecettes = useMemo(() => {
+    const vues = new Set<string>()
+    const liste: string[] = []
     for (const l of lignes) {
-      if (l.designation.trim().length === 0) continue
-      lignesValides += 1
-      if (l.recette_id) {
-        const r = recById.get(l.recette_id)
-        if (r) {
-          const coutUnit =
-            (Number(r.cout_matieres_forfait) || 0) +
-            (Number(r.cout_emballage) || 0)
-          coutTotal += coutUnit * (Number(l.quantite) || 0)
-          lignesAvecRecette += 1
-        }
-      }
+      if (!l.recette_id || vues.has(l.recette_id)) continue
+      vues.add(l.recette_id)
+      const c = couts.get(l.recette_id)
+      if (!c) continue
+      const nom =
+        (recettes ?? []).find((r) => r.id === l.recette_id)?.nom ??
+        l.designation
+      for (const a of c.alertes) liste.push(`${nom} : ${a}`)
     }
-    const margeBrute = total - coutTotal
-    const margePct = total > 0 ? (margeBrute / total) * 100 : 0
-    return {
-      coutTotal,
-      margeBrute,
-      margePct,
-      lignesAvecRecette,
-      lignesValides,
-    }
-  }, [lignes, recettes, total])
+    return liste
+  }, [lignes, couts, recettes])
 
   const setLigne = (lid: string, patch: Partial<LigneArticle>) => {
     setLignes((prev) =>
@@ -218,8 +250,30 @@ export default function FicheCommande() {
     setLigne(lid, {
       recette_id: r.id,
       designation: r.nom,
+      unite_quantite: 'recette',
       prix_unitaire: Number(r.prix_vente) || 0,
     })
+  }
+
+  // Changer d'unité change le sens du prix unitaire : on le convertit
+  // (prix de la recette ↔ prix de la part) pour garder la même base.
+  const changerUnite = (lid: string, unite: UniteQuantite) => {
+    setLignes((prev) =>
+      prev.map((l) => {
+        if (l.id !== lid || l.unite_quantite === unite) return l
+        const portions = l.recette_id
+          ? (couts.get(l.recette_id)?.portions ?? 1)
+          : 1
+        const prix = Number(l.prix_unitaire) || 0
+        const converti =
+          unite === 'part' ? prix / portions : prix * portions
+        return {
+          ...l,
+          unite_quantite: unite,
+          prix_unitaire: Math.round(converti * 100) / 100,
+        }
+      })
+    )
   }
   const supprimerLigne = (lid: string) => {
     setLignes((prev) =>
@@ -255,6 +309,9 @@ export default function FicheCommande() {
           statut_paiement: statutPaiement,
           prix_total: total,
           acompte_recu: Number(acompteRecu) || 0,
+          frais_supplementaires: Math.max(0, Number(fraisSupp) || 0),
+          heures_passees:
+            Number(heuresPassees) > 0 ? Number(heuresPassees) : null,
           note_interne: noteInterne.trim() || null,
           note_client: noteClient.trim() || null,
         })
@@ -272,7 +329,8 @@ export default function FicheCommande() {
         commande_id: id,
         recette_id: l.recette_id,
         nom_libre: l.designation.trim(),
-        quantite: Number(l.quantite) || 1,
+        quantite: Number(l.quantite) > 0 ? Number(l.quantite) : 1,
+        unite_quantite: l.recette_id ? l.unite_quantite : 'recette',
         prix_unitaire: Number(l.prix_unitaire) || 0,
         note: l.note.trim() || null,
         ordre: i,
@@ -285,6 +343,7 @@ export default function FicheCommande() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['commande', id] })
       qc.invalidateQueries({ queryKey: ['commandes'] })
+      qc.invalidateQueries({ queryKey: ['dashboard'] })
       navigate('/commandes')
     },
     onError: (err) => setErreur(lireErreur(err)),
@@ -340,9 +399,6 @@ export default function FicheCommande() {
       </div>
     )
   }
-
-  const margePositive = marge.margeBrute >= 0
-  const margeCouleur = margePositive ? 'text-emerald-700' : 'text-alert-red'
 
   return (
     <div>
@@ -499,7 +555,7 @@ export default function FicheCommande() {
               >
                 <label className="col-span-12 block">
                   <span className="block text-xs text-warm-brown/60 mb-1">
-                    Recette (optionnel — pré-remplit le prix)
+                    Recette (pré-remplit le prix et permet de calculer le gain)
                   </span>
                   <select
                     value={l.recette_id ?? ''}
@@ -535,13 +591,42 @@ export default function FicheCommande() {
                   </span>
                   <input
                     type="number"
-                    min={1}
+                    min={0}
+                    step="any"
+                    inputMode="decimal"
                     value={l.quantite}
                     onChange={(e) =>
                       setLigne(l.id, { quantite: Number(e.target.value) })
                     }
                     className="input w-full"
                   />
+                  {l.recette_id && (
+                    <select
+                      value={l.unite_quantite}
+                      onChange={(e) =>
+                        changerUnite(l.id, e.target.value as UniteQuantite)
+                      }
+                      aria-label="Unité de la quantité"
+                      className="input w-full mt-1 text-sm"
+                    >
+                      {(Object.keys(UNITE_QUANTITE_LABELS) as UniteQuantite[]).map(
+                        (u) => (
+                          <option key={u} value={u}>
+                            {UNITE_QUANTITE_LABELS[u]}
+                          </option>
+                        )
+                      )}
+                    </select>
+                  )}
+                  {l.recette_id && couts.get(l.recette_id) && (
+                    <span className="block text-xs text-warm-brown/60 mt-1">
+                      {equivalenceQuantite(
+                        l.quantite,
+                        l.unite_quantite,
+                        couts.get(l.recette_id)!.portions
+                      )}
+                    </span>
+                  )}
                 </label>
                 <label className="col-span-5 sm:col-span-2 block">
                   <span className="block text-xs text-warm-brown/60 mb-1">
@@ -592,42 +677,16 @@ export default function FicheCommande() {
           </p>
         </section>
 
-        {/* Marges (estimation à partir des recettes liées) */}
-        <section className="card p-5">
-          <div className="flex items-baseline justify-between gap-3 flex-wrap mb-3">
-            <h2 className="font-serif text-lg">Marges estimées</h2>
-            <span className="text-xs text-warm-brown/60">
-              {marge.lignesAvecRecette} sur {marge.lignesValides} article
-              {marge.lignesValides > 1 ? 's' : ''} liés à une recette
-            </span>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-3 rounded-2xl bg-soft-taupe/20 p-4">
-            <div>
-              <p className="text-xs text-warm-brown/60">Coût matières</p>
-              <p className="font-serif text-lg mt-0.5">
-                {formatCHF(marge.coutTotal)}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-warm-brown/60">Marge brute</p>
-              <p className={'font-serif text-lg mt-0.5 ' + margeCouleur}>
-                {formatCHF(marge.margeBrute)}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-warm-brown/60">Marge %</p>
-              <p className={'font-serif text-lg mt-0.5 ' + margeCouleur}>
-                {marge.margePct.toFixed(1)}%
-              </p>
-            </div>
-          </div>
-          {marge.lignesAvecRecette < marge.lignesValides && (
-            <p className="text-xs text-warm-brown/60 mt-2">
-              Astuce : lie chaque article à une recette pour affiner
-              l'estimation du coût.
-            </p>
-          )}
-        </section>
+        {/* Rentabilité : ce qui reste et ce que ça paie de l'heure */}
+        <CarteRentabilite
+          rentabilite={rentabilite}
+          frais={fraisSupp}
+          onFraisChange={setFraisSupp}
+          heuresPassees={heuresPassees}
+          onHeuresPasseesChange={setHeuresPassees}
+          alertes={alertesRecettes}
+          disabled={sauver.isPending}
+        />
 
         {/* Statut & paiement */}
         <section className="card p-5">

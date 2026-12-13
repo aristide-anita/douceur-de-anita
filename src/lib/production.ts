@@ -8,6 +8,7 @@ import type {
   UniteIngredient,
 } from './types'
 import { convertirQuantite } from './coutIngredient'
+import { nombreDeRecettes } from './rentabilite'
 
 /** Commande enrichie pour la planification (avec items et client court). */
 export interface CommandePourPlan extends CommandeAvecClient {
@@ -17,7 +18,10 @@ export interface CommandePourPlan extends CommandeAvecClient {
 export interface RegroupementRecette {
   recette_id: string | null
   recette_nom: string
-  /** Quantité totale demandée (somme des items.quantite). */
+  /**
+   * Avec recette : nombre de recettes à préparer (les quantités en parts sont
+   * ramenées en recettes). Article libre : somme des quantités commandées.
+   */
   quantite_totale: number
   /** Lignes individuelles, pour drilldown. */
   lignes: {
@@ -26,8 +30,8 @@ export interface RegroupementRecette {
     quantite: number
     date_evenement: string
   }[]
-  /** Si la recette a une portions de base, nombre de "fournées" estimées. */
-  fournees?: number
+  /** Nombre de parts que cela représente (quantité × parts de la recette). */
+  parts?: number
   /** Temps de prépa cumulé estimé (minutes). */
   temps_total_min?: number
 }
@@ -93,20 +97,29 @@ export function regrouperParRecette(
           quantite_totale: 0,
           lignes: [],
         } as RegroupementRecette)
-      courant.quantite_totale += item.quantite
+      // Tout est ramené à un nombre de recettes (10 parts d'une recette de
+      // 10 = 1 recette), pour le temps comme pour la liste de courses.
+      const nb = recetteRef
+        ? nombreDeRecettes(
+            item.quantite,
+            item.unite_quantite,
+            recetteRef.portions
+          )
+        : Number(item.quantite) || 0
+      courant.quantite_totale += nb
       courant.lignes.push({
         commande_id: cmd.id,
         client_nom: cmd.client?.nom ?? null,
-        quantite: item.quantite,
+        quantite: nb,
         date_evenement: cmd.date_evenement,
       })
 
       if (recetteRef) {
         const portions = recetteRef.portions || 1
-        courant.fournees = (courant.quantite_totale || 0) / portions
+        courant.parts = courant.quantite_totale * portions
         if (recetteRef.temps_prepa_min) {
           courant.temps_total_min =
-            (courant.fournees ?? 0) * recetteRef.temps_prepa_min
+            courant.quantite_totale * recetteRef.temps_prepa_min
         }
       }
 
@@ -121,7 +134,7 @@ export function regrouperParRecette(
 
 /**
  * Calcule les besoins en ingrédients à partir des commandes filtrées,
- * en croisant recette_ingredients × facteur (quantite item / portions recette).
+ * en croisant recette_ingredients × nombre de recettes commandées.
  * Soustrait le stock actuel pour donner la quantité à acheter.
  */
 export function calculerBesoinsIngredients(
@@ -139,8 +152,11 @@ export function calculerBesoinsIngredients(
       const recette = recettes.get(item.recette_id)
       if (!recette) continue
       const composition = recetteIngredients.get(item.recette_id) ?? []
-      const portions = recette.portions || 1
-      const facteur = item.quantite / portions
+      const facteur = nombreDeRecettes(
+        item.quantite,
+        item.unite_quantite,
+        recette.portions
+      )
 
       for (const ri of composition) {
         const ing = ingredients.get(ri.ingredient_id)

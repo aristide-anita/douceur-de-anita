@@ -126,7 +126,15 @@ export default function CompositionRecette({
         // Si on change d'ingrédient, on aligne l'unité par défaut
         if (patch.ingredient_id && patch.ingredient_id !== l.ingredient_id) {
           const ing = indexIng.get(patch.ingredient_id)
-          if (ing) next.unite = ing.unite_achat
+          // Acheté au kilo ou au litre, mais dosé en grammes ou en millilitres
+          if (ing) {
+            next.unite =
+              ing.unite_achat === 'kg'
+                ? 'g'
+                : ing.unite_achat === 'l'
+                  ? 'ml'
+                  : ing.unite_achat
+          }
         }
         return next
       })

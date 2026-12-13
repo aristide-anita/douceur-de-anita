@@ -26,6 +26,8 @@ import CompositionRecette, {
   type LigneCompo,
 } from '../components/CompositionRecette'
 import TextareaIngredients from '../components/TextareaIngredients'
+import BilanRecette from '../components/BilanRecette'
+import { calculerCoutRecette } from '../lib/rentabilite'
 import { useToast } from '../components/Toast'
 
 const CATEGORIE_LABELS: Record<CategorieRecette, string> = {
@@ -34,14 +36,6 @@ const CATEGORIE_LABELS: Record<CategorieRecette, string> = {
   traiteur_sucree: 'Traiteur sucré',
   boisson: 'Boisson',
   autre: 'Autre',
-}
-
-function formatCHF(n: number): string {
-  return new Intl.NumberFormat('fr-CH', {
-    style: 'currency',
-    currency: 'CHF',
-    minimumFractionDigits: 2,
-  }).format(n)
 }
 
 function texteRecette(r: Recette, photos: string[]): string {
@@ -123,12 +117,7 @@ export default function FicheRecette() {
   const [actif, setActif] = useState(true)
   const [favori, setFavori] = useState(false)
   const [composition, setComposition] = useState<LigneCompo[]>([])
-  const [coutAuto, setCoutAuto] = useState(false)
   const [portionsCible, setPortionsCible] = useState<string>('')
-
-  const onCoutTotalChange = (cout: number) => {
-    if (coutAuto) setCoutMatieres(cout.toFixed(2))
-  }
 
   const { data, isLoading, error } = useQuery<Recette>({
     queryKey: ['recette', id],
@@ -223,17 +212,24 @@ export default function FicheRecette() {
     return cible / base
   }, [portionsCible, portions])
 
-  const calcul = useMemo(() => {
-    const cm = Number(coutMatieres) || 0
-    const ce = Number(coutEmballage) || 0
-    const pv = Number(prixVente) || 0
-    const cout = cm + ce
-    const margeBrute = pv - cout
-    const margePct = pv > 0 ? (margeBrute / pv) * 100 : 0
-    return { cout, margeBrute, margePct }
-  }, [coutMatieres, coutEmballage, prixVente])
-
-  const margePositive = calcul.margeBrute >= 0
+  // Dès qu'il y a des ingrédients, le coût matières vient d'eux (au prix du
+  // jour). Sans ingrédients, on garde le coût saisi à la main.
+  const bilan = useMemo(
+    () =>
+      calculerCoutRecette(
+        {
+          id: 'formulaire',
+          portions: Number(portions) || 1,
+          temps_prepa_min: Number(tempsPrepa) || 0,
+          cout_matieres_forfait: Number(coutMatieres) || 0,
+          cout_emballage: Number(coutEmballage) || 0,
+        },
+        composition,
+        indexIngredient
+      ),
+    [portions, tempsPrepa, coutMatieres, coutEmballage, composition, indexIngredient]
+  )
+  const coutDepuisIngredients = bilan.source === 'ingredients'
 
   const sauver = useMutation({
     mutationFn: async () => {
@@ -249,7 +245,7 @@ export default function FicheRecette() {
           photos,
           portions: Number(portions) || 1,
           temps_prepa_min: Number(tempsPrepa) || 0,
-          cout_matieres_forfait: Number(coutMatieres) || 0,
+          cout_matieres_forfait: bilan.coutMatieres,
           cout_emballage: Number(coutEmballage) || 0,
           prix_vente: Number(prixVente) || 0,
           actif,
@@ -514,20 +510,13 @@ export default function FicheRecette() {
         <section className="card">
           <div className="flex flex-wrap items-end justify-between gap-2 mb-4">
             <h2 className="font-serif text-xl">Composition</h2>
-            <label className="inline-flex items-center gap-2 cursor-pointer text-sm text-warm-brown/80">
-              <input
-                type="checkbox"
-                checked={coutAuto}
-                onChange={(e) => setCoutAuto(e.target.checked)}
-                className="h-4 w-4 rounded border-soft-taupe text-warm-brown focus:ring-dusty-pink/50"
-              />
-              Calculer le coût matières automatiquement
-            </label>
+            <span className="text-sm text-warm-brown/60">
+              Le coût se calcule tout seul à partir des ingrédients
+            </span>
           </div>
           <CompositionRecette
             lignes={composition}
             onChange={setComposition}
-            onCoutTotalChange={onCoutTotalChange}
             disabled={sauver.isPending || supprimer.isPending}
           />
 
@@ -636,17 +625,23 @@ export default function FicheRecette() {
             <label className="block">
               <span className="text-sm text-warm-brown/80 mb-2 block">
                 Matières (CHF){' '}
-                {coutAuto && (
-                  <span className="text-xs text-warm-brown/50">(auto)</span>
+                {coutDepuisIngredients && (
+                  <span className="text-xs text-warm-brown/50">
+                    (calculé)
+                  </span>
                 )}
               </span>
               <input
                 type="number"
                 min={0}
                 step={0.05}
-                value={coutMatieres}
+                value={
+                  coutDepuisIngredients
+                    ? bilan.coutMatieres.toFixed(2)
+                    : coutMatieres
+                }
                 onChange={(e) => setCoutMatieres(e.target.value)}
-                disabled={coutAuto}
+                disabled={coutDepuisIngredients}
                 className="input-field disabled:bg-soft-taupe/20 disabled:cursor-not-allowed"
               />
             </label>
@@ -678,36 +673,7 @@ export default function FicheRecette() {
             </label>
           </div>
 
-          <div className="mt-5 grid gap-3 sm:grid-cols-3 rounded-2xl bg-soft-taupe/20 p-4">
-            <div>
-              <p className="text-xs text-warm-brown/60">Coût total</p>
-              <p className="font-serif text-lg text-warm-brown mt-0.5">
-                {formatCHF(calcul.cout)}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-warm-brown/60">Marge brute</p>
-              <p
-                className={
-                  'font-serif text-lg mt-0.5 ' +
-                  (margePositive ? 'text-emerald-700' : 'text-alert-red')
-                }
-              >
-                {formatCHF(calcul.margeBrute)}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-warm-brown/60">Marge %</p>
-              <p
-                className={
-                  'font-serif text-lg mt-0.5 ' +
-                  (margePositive ? 'text-emerald-700' : 'text-alert-red')
-                }
-              >
-                {calcul.margePct.toFixed(1)}%
-              </p>
-            </div>
-          </div>
+          <BilanRecette bilan={bilan} prixVente={Number(prixVente) || 0} />
         </section>
 
         {/* État */}
