@@ -371,12 +371,20 @@ function MoisCard() {
           )}
         </div>
       )}
-      <Link
-        to="/finances"
-        className="mt-4 inline-flex items-center gap-1 text-sm text-warm-brown/80 underline underline-offset-4 hover:text-warm-brown"
-      >
-        Voir les finances
-      </Link>
+      <div className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+        <Link
+          to="/finances"
+          className="text-warm-brown/80 underline underline-offset-4 hover:text-warm-brown"
+        >
+          Voir les finances
+        </Link>
+        <Link
+          to="/reglages"
+          className="text-warm-brown/80 underline underline-offset-4 hover:text-warm-brown"
+        >
+          Mon tarif horaire
+        </Link>
+      </div>
     </article>
   )
 }

@@ -40,6 +40,7 @@ import {
 } from '../lib/rentabilite'
 import PrixLigne from '../components/PrixLigne'
 import { useCoutsRecettes } from '../lib/useCoutsRecettes'
+import { useTarifHoraire } from '../lib/useTarifHoraire'
 import CarteRentabilite from '../components/CarteRentabilite'
 
 interface LigneArticle {
@@ -165,6 +166,7 @@ export default function FicheCommande() {
 
   // Coût des recettes, recalculé depuis les ingrédients au prix du jour
   const { couts } = useCoutsRecettes()
+  const { tarif } = useTarifHoraire()
 
   // Pré-remplir le formulaire au chargement
   useEffect(() => {
@@ -220,9 +222,13 @@ export default function FicheCommande() {
       calculerRentabiliteCommande(
         lignes.filter((l) => l.designation.trim().length > 0),
         couts,
-        { frais: Number(fraisSupp), heuresPassees: Number(heuresPassees) }
+        {
+          frais: Number(fraisSupp),
+          heuresPassees: Number(heuresPassees),
+          tarifHoraire: tarif,
+        }
       ),
-    [lignes, couts, fraisSupp, heuresPassees]
+    [lignes, couts, fraisSupp, heuresPassees, tarif]
   )
 
   // Ce qui manque dans les recettes utilisées (prix, temps…)

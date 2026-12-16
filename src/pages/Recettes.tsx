@@ -10,7 +10,12 @@ import {
   ImageIcon,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
-import { gainHoraireRecette, type CoutRecette } from '../lib/rentabilite'
+import {
+  coutDeRevient,
+  gainHoraireRecette,
+  type CoutRecette,
+} from '../lib/rentabilite'
+import { useTarifHoraire } from '../lib/useTarifHoraire'
 import { useCoutsRecettes } from '../lib/useCoutsRecettes'
 import { Recette, CategorieRecette } from '../lib/types'
 
@@ -61,6 +66,7 @@ export default function Recettes() {
   >('toutes')
 
   const { couts } = useCoutsRecettes()
+  const { tarif } = useTarifHoraire()
 
   const { data, isLoading, error } = useQuery<Recette[]>({
     queryKey: ['recettes'],
@@ -284,33 +290,54 @@ export default function Recettes() {
                       </p>
                     )}
 
-                    <div className="flex items-baseline justify-between mt-4 pt-3 border-t border-soft-taupe/40">
+                    {couts.get(r.id) && (
+                      <p className="text-sm text-warm-brown/80 mt-3">
+                        Coût de revient :{' '}
+                        <strong className="font-medium text-warm-brown">
+                          {formatCHF(coutDeRevient(couts.get(r.id)!, tarif).total)}
+                        </strong>
+                      </p>
+                    )}
+
+                    <div className="flex items-baseline justify-between mt-3 pt-3 border-t border-soft-taupe/40">
                       <div>
                         <p className="text-xs text-warm-brown/60">Prix de vente</p>
                         <p className="font-serif text-lg text-warm-brown">
-                          {formatCHF(Number(r.prix_vente))}
+                          {Number(r.prix_vente) > 0
+                            ? formatCHF(Number(r.prix_vente))
+                            : '—'}
                         </p>
                       </div>
                       <div className="text-right">
-                        <p className="text-xs text-warm-brown/60">
-                          Ce qui me reste
-                        </p>
-                        <p
-                          className={
-                            'font-medium ' +
-                            (margePositive
-                              ? 'text-emerald-700'
-                              : 'text-alert-red')
-                          }
-                        >
-                          {formatCHF(brut)}
-                          {gainHoraire !== null && (
-                            <span className="text-xs text-warm-brown/60">
-                              {' '}
-                              · {Math.round(gainHoraire)} CHF/h
-                            </span>
-                          )}
-                        </p>
+                        {Number(r.prix_vente) > 0 ? (
+                          <>
+                            <p className="text-xs text-warm-brown/60">
+                              Ce qui me reste
+                            </p>
+                            <p
+                              className={
+                                'font-medium ' +
+                                (margePositive
+                                  ? 'text-emerald-700'
+                                  : 'text-alert-red')
+                              }
+                            >
+                              {formatCHF(brut)}
+                              {gainHoraire !== null && (
+                                <span className="text-xs text-warm-brown/60">
+                                  {' '}
+                                  · {Math.round(gainHoraire)} CHF/h
+                                </span>
+                              )}
+                            </p>
+                          </>
+                        ) : (
+                          <p className="text-xs text-warm-brown/60">
+                            Sans prix de vente
+                            <br />
+                            (recette de base)
+                          </p>
+                        )}
                         {incomplete && (
                           <p className="text-xs text-caramel mt-0.5">
                             Recette à compléter

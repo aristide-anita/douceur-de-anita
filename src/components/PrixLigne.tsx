@@ -1,12 +1,12 @@
 import { Sparkles } from 'lucide-react'
 import {
-  TARIF_HORAIRE_VISE,
   prixConseilleLigne,
   prixUnitairePourTotal,
   totalLigne,
   type CoutRecette,
 } from '../lib/rentabilite'
 import type { UniteQuantite } from '../lib/types'
+import { useTarifHoraire } from '../lib/useTarifHoraire'
 
 interface Props {
   quantite: number
@@ -37,7 +37,8 @@ export default function PrixLigne({
   className = '',
 }: Props) {
   const total = totalLigne(quantite, prixUnitaire)
-  const conseille = prixConseilleLigne(cout, quantite, unite, partFrais)
+  const { tarif } = useTarifHoraire()
+  const conseille = prixConseilleLigne(cout, quantite, unite, partFrais, tarif)
   const qOk = Number(quantite) > 0
 
   return (
@@ -64,7 +65,7 @@ export default function PrixLigne({
         <button
           type="button"
           onClick={() => onPrixUnitaire(prixUnitairePourTotal(conseille, quantite))}
-          title={`Ingrédients, emballage, frais et temps payé ${TARIF_HORAIRE_VISE} CHF de l'heure`}
+          title={`Ingrédients, emballage, frais et temps payé ${tarif} CHF de l'heure`}
           className="inline-flex items-center gap-1.5 rounded-2xl border border-caramel/40 bg-caramel/10 text-warm-brown hover:bg-caramel/20 px-3 py-2 text-sm min-h-[44px]"
         >
           <Sparkles className="h-4 w-4" aria-hidden="true" />

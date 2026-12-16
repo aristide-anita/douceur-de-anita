@@ -17,6 +17,7 @@ import Ingredients from './pages/Ingredients'
 import NouvelIngredient from './pages/NouvelIngredient'
 import FicheIngredient from './pages/FicheIngredient'
 import PrixIngredients from './pages/PrixIngredients'
+import Reglages from './pages/Reglages'
 import Layout from './components/Layout'
 import ProtectedRoute from './components/ProtectedRoute'
 
@@ -49,6 +50,7 @@ export default function App() {
         <Route path="/ingredients" element={<Ingredients />} />
         <Route path="/ingredients/nouveau" element={<NouvelIngredient />} />
         <Route path="/ingredients/prix" element={<PrixIngredients />} />
+        <Route path="/reglages" element={<Reglages />} />
         <Route path="/ingredients/:id" element={<FicheIngredient />} />
       </Route>
 

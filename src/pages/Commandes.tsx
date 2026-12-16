@@ -20,6 +20,7 @@ import {
 } from '../lib/types'
 import { calculerRentabiliteCommande } from '../lib/rentabilite'
 import { useCoutsRecettes } from '../lib/useCoutsRecettes'
+import { useTarifHoraire } from '../lib/useTarifHoraire'
 import { PastilleFeu } from '../components/CarteRentabilite'
 
 /** Commande de la liste, avec ce qu'il faut pour savoir si elle paie. */
@@ -90,6 +91,7 @@ export default function Commandes() {
 
   // Coût des recettes, recalculé depuis les ingrédients au prix du jour
   const { couts } = useCoutsRecettes()
+  const { tarif } = useTarifHoraire()
 
   const { data, isLoading, error } = useQuery<CommandeListe[]>({
     queryKey: ['commandes'],
@@ -311,6 +313,7 @@ export default function Commandes() {
                       {
                         frais: c.frais_supplementaires,
                         heuresPassees: c.heures_passees,
+                        tarifHoraire: tarif,
                       }
                     )
                     return (

@@ -687,7 +687,7 @@ export default function FicheRecette() {
             </label>
             <label className="block">
               <span className="text-sm text-warm-brown/80 mb-2 block">
-                Temps de préparation (min)
+                Temps de travail (min)
               </span>
               <input
                 type="number"
@@ -697,11 +697,13 @@ export default function FicheRecette() {
                 onChange={(e) => setTempsPrepa(e.target.value)}
                 className="input-field"
               />
-              {bases.length > 0 && (
-                <span className="block text-xs text-warm-brown/60 mt-1">
-                  Sans le temps des recettes de base : il s'ajoute tout seul.
-                </span>
-              )}
+              <span className="block text-xs text-warm-brown/60 mt-1">
+                Le temps où tu travailles vraiment. Sans la cuisson ni le
+                repos si tu fais autre chose pendant ce temps
+                {bases.length > 0
+                  ? ', et sans les recettes de base : leur temps s\'ajoute tout seul.'
+                  : '.'}
+              </span>
             </label>
           </div>
         </section>

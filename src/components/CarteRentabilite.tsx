@@ -1,9 +1,7 @@
 import { AlertCircle } from 'lucide-react'
-import {
-  TARIF_HORAIRE_VISE,
-  type Feu,
-  type RentabiliteCommande,
-} from '../lib/rentabilite'
+import { Link } from 'react-router-dom'
+import { type Feu, type RentabiliteCommande } from '../lib/rentabilite'
+import { useTarifHoraire } from '../lib/useTarifHoraire'
 
 function formatCHF(n: number): string {
   return new Intl.NumberFormat('fr-CH', {
@@ -85,6 +83,7 @@ export default function CarteRentabilite({
   disabled,
   classeInput = 'input w-full',
 }: Props) {
+  const { tarif } = useTarifHoraire()
   const style = STYLE_FEU[r.feu]
   const articlesLibres = r.lignesValides - r.lignesAvecRecette
 
@@ -92,9 +91,12 @@ export default function CarteRentabilite({
     <section className="card p-5">
       <div className="flex items-baseline justify-between gap-3 flex-wrap mb-3">
         <h2 className="font-serif text-lg">Est-ce que cette commande paie ?</h2>
-        <span className="text-xs text-warm-brown/60">
-          Objectif : {TARIF_HORAIRE_VISE} CHF de l'heure
-        </span>
+        <Link
+          to="/reglages"
+          className="text-xs text-warm-brown/60 underline underline-offset-2 hover:text-warm-brown"
+        >
+          Objectif : {tarif} CHF de l'heure
+        </Link>
       </div>
 
       <div className={'rounded-2xl border p-4 ' + style.cadre}>

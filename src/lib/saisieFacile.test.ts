@@ -5,6 +5,10 @@ vi.mock('./supabase', () => ({ supabase: {} }))
 import {
   calculerCoutsRecettes,
   calculerRentabiliteCommande,
+  coutDeRevient,
+  prixMinimumRecette,
+  seuilFeuRouge,
+  tarifValide,
   prixConseilleLigne,
   prixUnitairePourTotal,
   statutPaiementDepuis,
@@ -161,5 +165,53 @@ describe('aides à la saisie', () => {
     expect(statutPaiementDepuis(110, 120)).toBe('paye')
     expect(statutPaiementDepuis(0, 0)).toBe('impaye')
     expect(statutPaiementDepuis(0, 20)).toBe('acompte')
+  })
+})
+
+describe('coût de revient', () => {
+  const couts = calculerCoutsRecettes([gateau, genoise, creme], lignes, ingredients, liens)
+  const g = couts.get('gateau')!
+
+  it('additionne ingrédients, emballage et temps de travail', () => {
+    const r = coutDeRevient(g) // tarif par défaut : 28 CHF/h
+    expect(r.ingredients).toBe(6.75) // 1.00 en propre + 5.75 de bases
+    expect(r.emballage).toBe(1)
+    expect(r.heures).toBeCloseTo(92.5 / 60, 6)
+    expect(r.mainOeuvre).toBe(43.17) // 92.5 min × 28 / 60
+    expect(r.total).toBe(50.92)
+    expect(r.parPart).toBe(4.24) // 12 parts
+    // le prix minimum est le coût de revient arrondi au franc supérieur
+    expect(prixMinimumRecette(g)).toBe(51)
+  })
+
+  it('suit le tarif horaire réglé', () => {
+    const r = coutDeRevient(g, 35)
+    expect(r.mainOeuvre).toBe(53.96) // 92.5 min × 35 / 60
+    expect(r.total).toBe(61.71)
+    expect(prixMinimumRecette(g, 35)).toBe(62)
+    expect(prixConseilleLigne(g, 1, 'recette', 0, 35)).toBe(62)
+  })
+
+  it('une recette sans temps saisi n’a pas de main-d’œuvre', () => {
+    const r = coutDeRevient({ ...g, tempsMin: 0 })
+    expect(r.mainOeuvre).toBe(0)
+    expect(r.total).toBe(7.75)
+  })
+
+  it('les feux suivent le tarif : vert au tarif, rouge sous la moitié', () => {
+    // 1 gâteau à 51 CHF : reste 43.25 pour 1.54 h, soit 28 CHF/h
+    const ligne = [{ recette_id: 'gateau', quantite: 1, prix_unitaire: 51 }]
+    expect(calculerRentabiliteCommande(ligne, couts).feu).toBe('vert')
+    expect(calculerRentabiliteCommande(ligne, couts, { tarifHoraire: 35 }).feu).toBe('orange')
+    expect(calculerRentabiliteCommande(ligne, couts, { tarifHoraire: 60 }).feu).toBe('rouge')
+    expect(seuilFeuRouge(35)).toBe(17.5)
+  })
+
+  it('un réglage absent ou invalide retombe sur 28', () => {
+    expect(tarifValide(undefined)).toBe(28)
+    expect(tarifValide(0)).toBe(28)
+    expect(tarifValide('abc')).toBe(28)
+    expect(tarifValide(32)).toBe(32)
+    expect(tarifValide('32.5')).toBe(32.5)
   })
 })

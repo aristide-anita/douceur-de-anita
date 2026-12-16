@@ -29,10 +29,25 @@ export function nombreDeRecettes(
   return p > 0 ? q / p : q
 }
 
-/** Gain horaire visé (CHF/h). À partir de ce seuil, le feu est vert. */
+/**
+ * Tarif horaire par défaut (CHF/h) : ce qu'une heure de travail doit rapporter.
+ * Le tarif réellement utilisé se règle dans l'application (Réglages) ; cette
+ * valeur ne sert que tant qu'aucun réglage n'est enregistré.
+ */
 export const TARIF_HORAIRE_VISE = 28
-/** En dessous de ce seuil (CHF/h), le feu est rouge. */
+/** Seuil du feu rouge pour le tarif par défaut. */
 export const SEUIL_FEU_ROUGE = 14
+
+/** En dessous de la moitié du tarif visé, le feu est rouge. */
+export function seuilFeuRouge(tarifHoraire: number): number {
+  return tarifHoraire / 2
+}
+
+/** Tarif horaire utilisable : le réglage s'il est valide, sinon le défaut. */
+export function tarifValide(tarif: unknown): number {
+  const n = Number(tarif)
+  return Number.isFinite(n) && n > 0 ? n : TARIF_HORAIRE_VISE
+}
 
 /** Arrondi au centime, sans l'erreur de virgule flottante (16.935 → 16.94). */
 function arrondi2(n: number): number {
@@ -263,8 +278,48 @@ export function calculerCoutsRecettes(
  * matières + emballage + temps de préparation au tarif visé, arrondi au franc
  * supérieur.
  */
-export function prixMinimumRecette(c: CoutRecette): number {
-  return Math.ceil(c.coutTotal + (c.tempsMin / 60) * TARIF_HORAIRE_VISE)
+export function prixMinimumRecette(
+  c: CoutRecette,
+  tarifHoraire: number = TARIF_HORAIRE_VISE
+): number {
+  return Math.ceil(c.coutTotal + (c.tempsMin / 60) * tarifHoraire - 1e-9)
+}
+
+/** Décomposition du coût de revient d'une recette. */
+export interface CoutDeRevient {
+  /** Ingrédients, recettes de base comprises (CHF). */
+  ingredients: number
+  emballage: number
+  /** Temps de travail total, bases comprises (heures). */
+  heures: number
+  /** Temps de travail × tarif horaire (CHF). */
+  mainOeuvre: number
+  /** Ingrédients + emballage + main-d'œuvre (CHF). */
+  total: number
+  /** Coût de revient d'une part (CHF). */
+  parPart: number
+}
+
+/**
+ * Coût de revient d'une recette : ce qu'elle coûte réellement à produire, en
+ * comptant les ingrédients (au prix du jour), l'emballage et le temps de
+ * travail au tarif horaire réglé.
+ */
+export function coutDeRevient(
+  c: CoutRecette,
+  tarifHoraire: number = TARIF_HORAIRE_VISE
+): CoutDeRevient {
+  const heures = c.tempsMin / 60
+  const mainOeuvre = arrondi2(heures * tarifHoraire)
+  const total = arrondi2(c.coutMatieres + c.coutEmballage + mainOeuvre)
+  return {
+    ingredients: c.coutMatieres,
+    emballage: c.coutEmballage,
+    heures,
+    mainOeuvre,
+    total,
+    parPart: arrondi2(total / (c.portions || 1)),
+  }
 }
 
 /** Ce que la recette paie de l'heure à un prix de vente donné. Null si le temps manque. */
@@ -318,6 +373,8 @@ export interface OptionsRentabilite {
   frais?: number | null
   /** Heures réellement passées. Vide = on utilise le temps prévu des recettes. */
   heuresPassees?: number | null
+  /** Tarif horaire visé (CHF/h). Absent = tarif par défaut. */
+  tarifHoraire?: number | null
 }
 
 /**
@@ -373,10 +430,11 @@ export function calculerRentabiliteCommande(
     message = 'Temps manquant : vérifier la recette'
   } else {
     gainHoraire = reste / heures
-    if (gainHoraire >= TARIF_HORAIRE_VISE) {
+    const tarif = tarifValide(options.tarifHoraire)
+    if (gainHoraire >= tarif) {
       feu = 'vert'
       message = 'Ça paie bien'
-    } else if (gainHoraire >= SEUIL_FEU_ROUGE) {
+    } else if (gainHoraire >= seuilFeuRouge(tarif)) {
       feu = 'orange'
       message = 'Limite'
     } else {
@@ -416,13 +474,14 @@ export function prixConseilleLigne(
   quantite: number,
   unite: UniteQuantite | null | undefined,
   /** Part des frais de la commande à couvrir par cette ligne (CHF). */
-  partFrais = 0
+  partFrais = 0,
+  tarifHoraire: number = TARIF_HORAIRE_VISE
 ): number | null {
   if (!cout || cout.coutTotal <= 0 || cout.tempsMin <= 0) return null
   const n = nombreDeRecettes(quantite, unite, cout.portions)
   if (n <= 0) return null
   return Math.ceil(
-    n * (cout.coutTotal + (cout.tempsMin / 60) * TARIF_HORAIRE_VISE) +
+    n * (cout.coutTotal + (cout.tempsMin / 60) * tarifHoraire) +
       Math.max(0, Number(partFrais) || 0) -
       1e-9
   )
