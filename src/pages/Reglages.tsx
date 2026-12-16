@@ -60,7 +60,7 @@ export default function Reglages() {
         <h2 className="font-serif text-xl mb-1">Mon tarif horaire</h2>
         <p className="text-sm text-warm-brown/70 mb-4">
           Ce qu'une heure de ton travail doit te rapporter. Il sert à calculer
-          le coût de revient des recettes, le prix conseillé des commandes et
+          le prix de revient des recettes, le prix conseillé des commandes et
           la couleur des feux.
         </p>
 

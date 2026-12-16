@@ -1,14 +1,13 @@
 import { Link } from 'react-router-dom'
 import { AlertCircle, CheckCircle2 } from 'lucide-react'
 import {
-  coutDeRevient,
   gainHoraireRecette,
-  seuilFeuRouge,
+  resultatRecette,
   type CoutRecette,
 } from '../lib/rentabilite'
 import { useTarifHoraire } from '../lib/useTarifHoraire'
 
-function formatCHF(n: number): string {
+export function formatCHF(n: number): string {
   return new Intl.NumberFormat('fr-CH', {
     style: 'currency',
     currency: 'CHF',
@@ -31,29 +30,24 @@ interface Props {
 }
 
 /**
- * Coût de revient d'une recette, calculé tout seul : ingrédients (au prix du
- * jour, recettes de base comprises), emballage et temps de travail au tarif
- * horaire réglé. Puis ce que le prix de vente laisse.
+ * Prix de revient d'une recette, calculé tout seul : ingrédients (au prix du
+ * jour, recettes de base comprises) + emballage + temps passé au tarif
+ * horaire. Puis le bénéfice ou la perte au prix de vente saisi.
  */
 export default function BilanRecette({ bilan, prixVente }: Props) {
   const { tarif } = useTarifHoraire()
-  const revient = coutDeRevient(bilan, tarif)
+  const { revient, benefice, beneficeParPart } = resultatRecette(
+    bilan,
+    prixVente,
+    tarif
+  )
   const gain = gainHoraireRecette(bilan, prixVente)
-  const ecart = prixVente - revient.total
-  const couleurGain =
-    gain === null
-      ? 'text-warm-brown'
-      : gain >= tarif
-        ? 'text-emerald-700'
-        : gain >= seuilFeuRouge(tarif)
-          ? 'text-amber-700'
-          : 'text-alert-red'
 
   return (
     <>
       <div className="mt-5 rounded-2xl bg-soft-taupe/20 p-4">
         <h3 className="font-serif text-lg text-warm-brown mb-3">
-          Coût de revient
+          Prix de revient
         </h3>
         <dl className="space-y-1.5 text-sm">
           <div className="flex items-baseline justify-between gap-3">
@@ -71,14 +65,14 @@ export default function BilanRecette({ bilan, prixVente }: Props) {
             </dd>
           </div>
           <div className="flex items-baseline justify-between gap-3">
-            <dt className="text-warm-brown/70">Emballage</dt>
+            <dt className="text-warm-brown/70">+ Emballage</dt>
             <dd className="tabular-nums text-warm-brown">
               {formatCHF(revient.emballage)}
             </dd>
           </div>
           <div className="flex items-baseline justify-between gap-3">
             <dt className="text-warm-brown/70">
-              Temps de travail
+              + Temps passé
               <span className="text-warm-brown/50">
                 {' '}
                 ({revient.heures > 0 ? formaterDuree(revient.heures) : 'non saisi'}
@@ -99,7 +93,7 @@ export default function BilanRecette({ bilan, prixVente }: Props) {
             </dd>
           </div>
           <div className="flex items-baseline justify-between gap-3 border-t border-soft-taupe pt-2 mt-2">
-            <dt className="font-medium text-warm-brown">Coût de revient</dt>
+            <dt className="font-medium text-warm-brown">= Prix de revient</dt>
             <dd className="font-serif text-xl tabular-nums text-warm-brown">
               {formatCHF(revient.total)}
             </dd>
@@ -115,37 +109,56 @@ export default function BilanRecette({ bilan, prixVente }: Props) {
         </dl>
       </div>
 
-      {prixVente > 0 && (
-        <dl className="mt-3 grid gap-3 grid-cols-2 sm:grid-cols-3 rounded-2xl bg-soft-taupe/20 p-4">
-          <div>
-            <dt className="text-xs text-warm-brown/60">Prix de vente</dt>
-            <dd className="font-serif text-lg text-warm-brown mt-0.5">
-              {formatCHF(prixVente)}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs text-warm-brown/60">
-              {ecart >= 0 ? 'Au-dessus du coût de revient' : 'En dessous du coût de revient'}
-            </dt>
-            <dd
+      {benefice === null ? (
+        <p className="mt-3 rounded-2xl border border-dashed border-soft-taupe px-4 py-3 text-sm text-warm-brown/70">
+          Indique le prix de vente pour voir ton bénéfice ou ta perte.
+        </p>
+      ) : (
+        <div
+          className={
+            'mt-3 rounded-2xl border p-4 ' +
+            (benefice >= 0
+              ? 'bg-emerald-50 border-emerald-200'
+              : 'bg-alert-red/10 border-alert-red/40')
+          }
+        >
+          <div className="flex items-baseline justify-between gap-3">
+            <span
               className={
-                'font-serif text-lg mt-0.5 ' +
-                (ecart >= 0 ? 'text-emerald-700' : 'text-alert-red')
+                'font-serif text-lg ' +
+                (benefice >= 0 ? 'text-emerald-800' : 'text-alert-red')
               }
             >
-              {ecart >= 0 ? '+ ' : '− '}
-              {formatCHF(Math.abs(ecart))}
-            </dd>
+              {benefice >= 0 ? 'Bénéfice' : 'Perte'}
+            </span>
+            <span
+              className={
+                'font-serif text-2xl tabular-nums ' +
+                (benefice >= 0 ? 'text-emerald-800' : 'text-alert-red')
+              }
+            >
+              {benefice >= 0 ? '+ ' : '− '}
+              {formatCHF(Math.abs(benefice))}
+            </span>
           </div>
-          <div>
-            <dt className="text-xs text-warm-brown/60">Ce que ça paie de l'heure</dt>
-            <dd className={'font-serif text-lg mt-0.5 ' + couleurGain}>
-              {gain !== null && bilan.coutTotal > 0
-                ? `${Math.round(gain)} CHF`
-                : '—'}
-            </dd>
-          </div>
-        </dl>
+          <p className="text-sm text-warm-brown/80 mt-1">
+            Prix de vente {formatCHF(prixVente)} − prix de revient{' '}
+            {formatCHF(revient.total)}
+            {beneficeParPart !== null && bilan.portions >= 2 && (
+              <>
+                , soit {beneficeParPart >= 0 ? '+ ' : '− '}
+                {formatCHF(Math.abs(beneficeParPart))} par part
+              </>
+            )}
+            .
+          </p>
+          {gain !== null && bilan.coutTotal > 0 && (
+            <p className="text-xs text-warm-brown/60 mt-1">
+              Une fois ingrédients et emballage payés, ton temps est payé{' '}
+              {Math.round(gain)} CHF de l'heure.
+            </p>
+          )}
+        </div>
       )}
 
       {bilan.alertes.length === 0 ? (
@@ -167,5 +180,33 @@ export default function BilanRecette({ bilan, prixVente }: Props) {
         </ul>
       )}
     </>
+  )
+}
+
+/**
+ * Résumé en une ligne, à garder sous les yeux pendant qu'on compose la
+ * recette : le prix de revient, et le bénéfice ou la perte.
+ */
+export function ResumeRecette({ bilan, prixVente }: Props) {
+  const { tarif } = useTarifHoraire()
+  const { revient, benefice } = resultatRecette(bilan, prixVente, tarif)
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 text-sm mr-auto">
+      <span className="text-warm-brown/80">
+        Prix de revient{' '}
+        <strong className="font-serif text-base text-warm-brown tabular-nums">
+          {formatCHF(revient.total)}
+        </strong>
+      </span>
+      {benefice !== null && (
+        <span className={benefice >= 0 ? 'text-emerald-800' : 'text-alert-red'}>
+          {benefice >= 0 ? 'Bénéfice' : 'Perte'}{' '}
+          <strong className="font-serif text-base tabular-nums">
+            {benefice >= 0 ? '+ ' : '− '}
+            {formatCHF(Math.abs(benefice))}
+          </strong>
+        </span>
+      )}
+    </div>
   )
 }

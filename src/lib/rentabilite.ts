@@ -513,3 +513,32 @@ export function statutPaiementDepuis(
   if (t > 0 && r >= t) return 'paye'
   return 'acompte'
 }
+
+/** Bénéfice ou perte d'une recette vendue à un prix donné. */
+export interface ResultatRecette {
+  revient: CoutDeRevient
+  /** Prix de vente moins prix de revient. Null tant qu'aucun prix n'est saisi. */
+  benefice: number | null
+  /** Bénéfice (ou perte) par part. Null tant qu'aucun prix n'est saisi. */
+  beneficeParPart: number | null
+}
+
+/**
+ * Bénéfice (positif) ou perte (négatif) d'une recette : prix de vente moins
+ * prix de revient (ingrédients + emballage + temps passé au tarif horaire).
+ */
+export function resultatRecette(
+  c: CoutRecette,
+  prixVente: number,
+  tarifHoraire: number = TARIF_HORAIRE_VISE
+): ResultatRecette {
+  const revient = coutDeRevient(c, tarifHoraire)
+  const prix = Number(prixVente) || 0
+  if (prix <= 0) return { revient, benefice: null, beneficeParPart: null }
+  const benefice = arrondi2(prix - revient.total)
+  return {
+    revient,
+    benefice,
+    beneficeParPart: arrondi2(benefice / (c.portions || 1)),
+  }
+}

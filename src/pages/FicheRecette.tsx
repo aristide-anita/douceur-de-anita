@@ -26,7 +26,7 @@ import CompositionRecette, {
   type LigneCompo,
 } from '../components/CompositionRecette'
 import TextareaIngredients from '../components/TextareaIngredients'
-import BilanRecette from '../components/BilanRecette'
+import BilanRecette, { ResumeRecette } from '../components/BilanRecette'
 import BasesRecette, { type LigneBase } from '../components/BasesRecette'
 import { useCoutsRecettes } from '../lib/useCoutsRecettes'
 import { calculerCoutRecette } from '../lib/rentabilite'
@@ -687,7 +687,7 @@ export default function FicheRecette() {
             </label>
             <label className="block">
               <span className="text-sm text-warm-brown/80 mb-2 block">
-                Temps de travail (min)
+                Temps passé (min)
               </span>
               <input
                 type="number"
@@ -710,31 +710,29 @@ export default function FicheRecette() {
 
         {/* Coûts & prix */}
         <section className="card">
-          <h2 className="font-serif text-xl mb-4">Coûts & prix</h2>
-          <div className="grid gap-4 sm:grid-cols-3 sm:items-end">
-            <label className="block">
-              <span className="text-sm text-warm-brown/80 mb-2 block">
-                Matières (CHF){' '}
-                {coutDepuisIngredients && (
-                  <span className="text-xs text-warm-brown/50">
-                    (calculé)
-                  </span>
-                )}
-              </span>
-              <input
-                type="number"
-                min={0}
-                step={0.05}
-                value={
-                  coutDepuisIngredients
-                    ? bilan.coutMatieresPropre.toFixed(2)
-                    : coutMatieres
-                }
-                onChange={(e) => setCoutMatieres(e.target.value)}
-                disabled={coutDepuisIngredients}
-                className="input-field disabled:bg-soft-taupe/20 disabled:cursor-not-allowed"
-              />
-            </label>
+          <h2 className="font-serif text-xl mb-4">
+            Prix de revient, prix de vente et bénéfice
+          </h2>
+          <div className="grid gap-4 sm:grid-cols-3 sm:items-start">
+            {!coutDepuisIngredients && (
+              <label className="block">
+                <span className="text-sm text-warm-brown/80 mb-2 block">
+                  Ingrédients, saisis à la main (CHF)
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  step={0.05}
+                  value={coutMatieres}
+                  onChange={(e) => setCoutMatieres(e.target.value)}
+                  className="input-field"
+                />
+                <span className="block text-xs text-warm-brown/60 mt-1">
+                  Inutile si tu ajoutes les ingrédients dans la composition :
+                  leur coût se calcule tout seul.
+                </span>
+              </label>
+            )}
             <label className="block">
               <span className="text-sm text-warm-brown/80 mb-2 block">
                 Emballage (CHF)
@@ -869,7 +867,34 @@ export default function FicheRecette() {
           )}
         </section>
 
-        <div className="flex gap-3 justify-end sticky bottom-0 pt-2 pb-4 bg-gradient-to-t from-cream via-cream to-transparent">
+        {/* Prix de revient et bénéfice toujours sous les yeux pendant la saisie.
+            Sur téléphone, la barre se place au-dessus du menu du bas. */}
+        <div className="sticky bottom-[4.75rem] md:bottom-2 z-30 flex flex-wrap items-center gap-3 rounded-2xl border border-soft-taupe/70 bg-cream/95 backdrop-blur px-4 py-2.5 shadow-sm">
+          <ResumeRecette bilan={bilan} prixVente={Number(prixVente) || 0} />
+          <div className="hidden md:flex gap-3">
+            <Link to="/recettes" className="btn-secondary">
+              Retour
+            </Link>
+            <button
+              type="submit"
+              disabled={sauver.isPending}
+              className="btn-primary disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              {sauver.isPending ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  Enregistrement…
+                </>
+              ) : (
+                <>
+                  <Save className="h-4 w-4" aria-hidden="true" />
+                  Enregistrer
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+        <div className="flex gap-3 justify-end md:hidden">
           <Link to="/recettes" className="btn-secondary">
             Retour
           </Link>

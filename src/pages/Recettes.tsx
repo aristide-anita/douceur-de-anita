@@ -292,7 +292,7 @@ export default function Recettes() {
 
                     {couts.get(r.id) && (
                       <p className="text-sm text-warm-brown/80 mt-3">
-                        Coût de revient :{' '}
+                        Prix de revient :{' '}
                         <strong className="font-medium text-warm-brown">
                           {formatCHF(coutDeRevient(couts.get(r.id)!, tarif).total)}
                         </strong>

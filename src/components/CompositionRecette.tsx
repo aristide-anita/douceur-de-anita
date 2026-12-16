@@ -108,53 +108,62 @@ function PrixIngredientLigne({
   }
 
   return (
-    <span className="inline-flex flex-wrap items-center gap-2">
-      <label className="inline-flex items-center gap-2">
-        <span className={prixActuel > 0 ? 'text-warm-brown/70' : 'text-caramel font-medium'}>
-          {prixActuel > 0 ? 'Prix :' : 'Prix manquant :'}
-        </span>
-        <input
-          type="number"
-          min={0}
-          step="any"
-          inputMode="decimal"
-          value={saisie}
-          placeholder="0.00"
-          aria-label={`Prix unitaire de ${ing.nom}`}
-          onChange={(e) => {
-            setSaisie(e.target.value)
-            setEtat('repos')
-          }}
-          onBlur={enregistrer}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault()
-              e.currentTarget.blur()
-            }
-          }}
-          disabled={disabled || etat === 'envoi'}
-          className="input-field !w-24 !py-1.5 text-right text-sm"
-        />
-        <span className="text-warm-brown/70">
-          CHF / {UNITE_LABELS[ing.unite_achat]}
-        </span>
-      </label>
-      {etat === 'envoi' && (
-        <Loader2 className="h-3.5 w-3.5 animate-spin text-warm-brown/60" aria-hidden="true" />
-      )}
-      {etat === 'ok' && (
-        <span className="inline-flex items-center gap-1 text-emerald-700">
-          <Check className="h-3.5 w-3.5" aria-hidden="true" />
-          Prix enregistré
-        </span>
-      )}
-      {etat === 'erreur' && (
-        <span className="inline-flex items-center gap-1 text-alert-red">
-          <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />
-          {message ?? 'Prix non enregistré'}
-        </span>
-      )}
-    </span>
+    <label className="block">
+      <span
+        className={
+          'text-xs mb-1 block ' +
+          (prixActuel > 0 ? 'text-warm-brown/70' : 'text-caramel font-medium')
+        }
+      >
+        {prixActuel > 0 ? 'Prix unitaire' : 'Prix manquant'} (CHF /{' '}
+        {UNITE_LABELS[ing.unite_achat]})
+      </span>
+      <input
+        type="number"
+        min={0}
+        step="any"
+        inputMode="decimal"
+        value={saisie}
+        placeholder="0.00"
+        aria-label={`Prix unitaire de ${ing.nom}`}
+        onChange={(e) => {
+          setSaisie(e.target.value)
+          setEtat('repos')
+        }}
+        onBlur={enregistrer}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            e.currentTarget.blur()
+          }
+        }}
+        disabled={disabled || etat === 'envoi'}
+        className={
+          'input-field ' +
+          (prixActuel > 0 ? '' : '!border-caramel/70 !bg-caramel/5')
+        }
+      />
+      <span className="block text-xs mt-1 min-h-[1rem]">
+        {etat === 'envoi' && (
+          <span className="inline-flex items-center gap-1 text-warm-brown/60">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            Enregistrement…
+          </span>
+        )}
+        {etat === 'ok' && (
+          <span className="inline-flex items-center gap-1 text-emerald-700">
+            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+            Prix enregistré
+          </span>
+        )}
+        {etat === 'erreur' && (
+          <span className="inline-flex items-center gap-1 text-alert-red">
+            <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />
+            {message ?? 'Prix non enregistré'}
+          </span>
+        )}
+      </span>
+    </label>
   )
 }
 
@@ -288,7 +297,7 @@ export default function CompositionRecette({
                 key={l.uid}
                 className="rounded-2xl border border-soft-taupe/50 bg-cream/30 p-3"
               >
-                <div className="grid gap-3 sm:grid-cols-[2fr_1fr_1fr_auto] sm:items-end">
+                <div className="grid gap-3 sm:grid-cols-[2fr_1fr_1fr_1.3fr_auto] sm:items-start">
                   <label className="block">
                     <span className="text-xs text-warm-brown/70 mb-1 block">
                       Ingrédient
@@ -354,19 +363,33 @@ export default function CompositionRecette({
                       })}
                     </select>
                   </label>
+                  {ing ? (
+                    <PrixIngredientLigne ing={ing} disabled={disabled} />
+                  ) : (
+                    <label className="block">
+                      <span className="text-xs text-warm-brown/70 mb-1 block">
+                        Prix unitaire
+                      </span>
+                      <input
+                        type="number"
+                        disabled
+                        placeholder="Choisis l'ingrédient"
+                        className="input-field disabled:bg-soft-taupe/20"
+                      />
+                    </label>
+                  )}
                   <button
                     type="button"
                     onClick={() => retirerLigne(l.uid)}
                     disabled={disabled}
                     aria-label="Retirer cet ingrédient"
-                    className="inline-flex items-center justify-center h-11 w-11 rounded-2xl bg-alert-red/10 hover:bg-alert-red/20 text-alert-red disabled:opacity-60"
+                    className="inline-flex items-center justify-center h-11 w-11 rounded-2xl bg-alert-red/10 hover:bg-alert-red/20 text-alert-red disabled:opacity-60 sm:mt-5"
                   >
                     <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </div>
 
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  {ing && <PrixIngredientLigne ing={ing} disabled={disabled} />}
                   {cout !== null && (
                     <span className="text-warm-brown/70">
                       Coût ligne :{' '}
@@ -413,9 +436,9 @@ export default function CompositionRecette({
 
           {lignes.some((l) => l.ingredient_id) && (
             <p className="text-xs text-warm-brown/60">
-              Le prix est celui de l'ingrédient : le modifier ici le change
-              pour toutes les recettes. Il s'enregistre dès que tu quittes le
-              champ.
+              Le prix unitaire est celui de l'ingrédient : le modifier ici le
+              change pour toutes les recettes. Il s'enregistre dès que tu
+              quittes le champ.
             </p>
           )}
 

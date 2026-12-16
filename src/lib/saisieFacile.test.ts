@@ -6,6 +6,7 @@ import {
   calculerCoutsRecettes,
   calculerRentabiliteCommande,
   coutDeRevient,
+  resultatRecette,
   prixMinimumRecette,
   seuilFeuRouge,
   tarifValide,
@@ -213,5 +214,32 @@ describe('coût de revient', () => {
     expect(tarifValide('abc')).toBe(28)
     expect(tarifValide(32)).toBe(32)
     expect(tarifValide('32.5')).toBe(32.5)
+  })
+})
+
+describe('bénéfice ou perte d’une recette', () => {
+  const couts = calculerCoutsRecettes([gateau, genoise, creme], lignes, ingredients, liens)
+  const g = couts.get('gateau')! // prix de revient 50.92 à 28 CHF/h, 12 parts
+
+  it('bénéfice quand le prix de vente dépasse le prix de revient', () => {
+    const r = resultatRecette(g, 60)
+    expect(r.revient.total).toBe(50.92)
+    expect(r.benefice).toBe(9.08)
+    expect(r.beneficeParPart).toBe(0.76)
+  })
+
+  it('perte quand le prix de vente est en dessous', () => {
+    const r = resultatRecette(g, 45)
+    expect(r.benefice).toBe(-5.92)
+    expect(r.beneficeParPart).toBe(-0.49)
+  })
+
+  it('pas de résultat tant que le prix de vente n’est pas saisi', () => {
+    expect(resultatRecette(g, 0).benefice).toBeNull()
+    expect(resultatRecette(g, 0).revient.total).toBe(50.92)
+  })
+
+  it('suit le tarif horaire réglé', () => {
+    expect(resultatRecette(g, 60, 35).benefice).toBe(-1.71) // revient 61.71
   })
 })
