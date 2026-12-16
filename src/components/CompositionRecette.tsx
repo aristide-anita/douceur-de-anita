@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
-import { Plus, Trash2, AlertCircle, Sprout } from 'lucide-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Plus, Trash2, AlertCircle, Sprout, Check, Loader2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import type { Ingredient, UniteIngredient } from '../lib/types'
 import { UNITE_LABELS } from '../lib/types'
@@ -44,6 +44,118 @@ function formatCHF(n: number): string {
     currency: 'CHF',
     minimumFractionDigits: 2,
   }).format(n)
+}
+
+/**
+ * Prix unitaire d'un ingrédient, modifiable sans quitter la recette.
+ * C'est le prix de l'ingrédient lui-même : il vaut pour toutes les recettes.
+ * Il s'enregistre en quittant le champ (ou avec Entrée), indépendamment de
+ * l'enregistrement de la recette.
+ */
+function PrixIngredientLigne({
+  ing,
+  disabled,
+}: {
+  ing: Ingredient
+  disabled: boolean
+}) {
+  const qc = useQueryClient()
+  const prixActuel = Number(ing.prix_unitaire_chf) || 0
+  const [saisie, setSaisie] = useState(prixActuel > 0 ? String(prixActuel) : '')
+  const [etat, setEtat] = useState<'repos' | 'envoi' | 'ok' | 'erreur'>('repos')
+  const [message, setMessage] = useState<string | null>(null)
+
+  // Si le prix change ailleurs (autre ligne du même ingrédient), on suit
+  useEffect(() => {
+    setSaisie(prixActuel > 0 ? String(prixActuel) : '')
+  }, [prixActuel, ing.id])
+
+  const enregistrer = async () => {
+    const texte = saisie.trim()
+    if (texte === '') {
+      setSaisie(prixActuel > 0 ? String(prixActuel) : '')
+      return
+    }
+    const n = Number(texte)
+    if (!Number.isFinite(n) || n < 0) {
+      setEtat('erreur')
+      setMessage('Prix invalide')
+      return
+    }
+    if (n === prixActuel) return
+    setEtat('envoi')
+    setMessage(null)
+    const { error } = await supabase
+      .from('ingredients')
+      .update({ prix_unitaire_chf: n })
+      .eq('id', ing.id)
+    if (error) {
+      setEtat('erreur')
+      setMessage(error.message)
+      return
+    }
+    // Le nouveau prix sert tout de suite au calcul de cette recette…
+    qc.setQueryData<Ingredient[]>(['ingredients-actifs'], (liste) =>
+      (liste ?? []).map((i) =>
+        i.id === ing.id ? { ...i, prix_unitaire_chf: n } : i
+      )
+    )
+    // …et partout ailleurs
+    qc.invalidateQueries({ queryKey: ['ingredients'] })
+    qc.invalidateQueries({ queryKey: ['ingredient', ing.id] })
+    qc.invalidateQueries({ queryKey: ['couts-recettes'] })
+    setEtat('ok')
+  }
+
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <label className="inline-flex items-center gap-2">
+        <span className={prixActuel > 0 ? 'text-warm-brown/70' : 'text-caramel font-medium'}>
+          {prixActuel > 0 ? 'Prix :' : 'Prix manquant :'}
+        </span>
+        <input
+          type="number"
+          min={0}
+          step="any"
+          inputMode="decimal"
+          value={saisie}
+          placeholder="0.00"
+          aria-label={`Prix unitaire de ${ing.nom}`}
+          onChange={(e) => {
+            setSaisie(e.target.value)
+            setEtat('repos')
+          }}
+          onBlur={enregistrer}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              e.currentTarget.blur()
+            }
+          }}
+          disabled={disabled || etat === 'envoi'}
+          className="input-field !w-24 !py-1.5 text-right text-sm"
+        />
+        <span className="text-warm-brown/70">
+          CHF / {UNITE_LABELS[ing.unite_achat]}
+        </span>
+      </label>
+      {etat === 'envoi' && (
+        <Loader2 className="h-3.5 w-3.5 animate-spin text-warm-brown/60" aria-hidden="true" />
+      )}
+      {etat === 'ok' && (
+        <span className="inline-flex items-center gap-1 text-emerald-700">
+          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+          Prix enregistré
+        </span>
+      )}
+      {etat === 'erreur' && (
+        <span className="inline-flex items-center gap-1 text-alert-red">
+          <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />
+          {message ?? 'Prix non enregistré'}
+        </span>
+      )}
+    </span>
+  )
 }
 
 /**
@@ -254,6 +366,7 @@ export default function CompositionRecette({
                 </div>
 
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  {ing && <PrixIngredientLigne ing={ing} disabled={disabled} />}
                   {cout !== null && (
                     <span className="text-warm-brown/70">
                       Coût ligne :{' '}
@@ -297,6 +410,14 @@ export default function CompositionRecette({
               </div>
             )}
           </div>
+
+          {lignes.some((l) => l.ingredient_id) && (
+            <p className="text-xs text-warm-brown/60">
+              Le prix est celui de l'ingrédient : le modifier ici le change
+              pour toutes les recettes. Il s'enregistre dès que tu quittes le
+              champ.
+            </p>
+          )}
 
           {erreurLocale && (
             <p className="text-sm text-alert-red">{erreurLocale}</p>
