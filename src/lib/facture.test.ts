@@ -47,9 +47,10 @@ describe('facture PDF', () => {
     expect(filename).toBe('Facture-2026-014.pdf')
     const pdf = new TextDecoder('latin1').decode(await blob.arrayBuffer())
     expect(pdf.startsWith('%PDF')).toBe(true)
-    // Le logo est une image de 720 px de côté dans le PDF.
+    // Le logo est une image de 618 × 720 px dans le PDF.
     expect(pdf).toContain('/Subtype /Image')
-    expect(pdf).toContain('/Width 720')
+    expect(pdf).toContain('/Width 618')
+    expect(pdf).toContain('/Height 720')
     // Non compressé, le logo ferait peser la facture 1.5 Mo.
     expect(blob.size).toBeLessThan(200_000)
   })

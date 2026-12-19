@@ -1,6 +1,10 @@
 import jsPDF from 'jspdf'
 import type { Commande, CommandeItem, Recette } from './types'
-import { LOGO_FACTURE_PNG } from './logoFacture'
+import {
+  LOGO_FACTURE_HAUTEUR_PX,
+  LOGO_FACTURE_LARGEUR_PX,
+  LOGO_FACTURE_PNG,
+} from './logoFacture'
 
 /** Couleur warm-brown (#3b2a1f) en RGB pour jsPDF */
 const COULEUR_WARM_BROWN: [number, number, number] = [59, 42, 31]
@@ -10,8 +14,9 @@ const COULEUR_CORAIL: [number, number, number] = [240, 127, 110]
 
 /** Nom commercial affiché sur la facture */
 const NOM_COMMERCIAL = 'MKA Délices'
-/** Côté du logo carré dans l'en-tête, en mm */
-const TAILLE_LOGO = 34
+/** Hauteur du logo dans l'en-tête, en mm ; la largeur suit les proportions de l'image */
+const HAUTEUR_LOGO = 34
+const LARGEUR_LOGO = (HAUTEUR_LOGO * LOGO_FACTURE_LARGEUR_PX) / LOGO_FACTURE_HAUTEUR_PX
 
 interface ClientPourFacture {
   nom: string
@@ -80,10 +85,19 @@ export function genererFacturePDF(params: FactureParams): { blob: Blob; filename
   // ---------- En-tête : logo ----------
   const hautLogo = 12
   // 'MEDIUM' : image compressée dans le PDF (sinon la facture pèse 1.5 Mo)
-  doc.addImage(LOGO_FACTURE_PNG, 'PNG', margeG, hautLogo, TAILLE_LOGO, TAILLE_LOGO, 'logo', 'MEDIUM')
+  doc.addImage(
+    LOGO_FACTURE_PNG,
+    'PNG',
+    margeG,
+    hautLogo,
+    LARGEUR_LOGO,
+    HAUTEUR_LOGO,
+    'logo',
+    'MEDIUM'
+  )
 
   // Filet décoratif
-  const filetY = hautLogo + TAILLE_LOGO + 6
+  const filetY = hautLogo + HAUTEUR_LOGO + 6
   doc.setDrawColor(...COULEUR_CORAIL)
   doc.setLineWidth(0.8)
   doc.line(margeG, filetY, margeD, filetY)
