@@ -13,6 +13,7 @@ import {
   FileText,
   MessageCircle,
   CopyPlus,
+  Send,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import {
@@ -29,9 +30,11 @@ import {
 } from '../lib/types'
 import {
   genererFacturePDF,
+  partagerFacture,
   telechargerBlob,
   texteFacture,
 } from '../lib/facture'
+import { useToast } from '../components/Toast'
 import {
   calculerRentabiliteCommande,
   nombreDeRecettes,
@@ -117,6 +120,7 @@ export default function FicheCommande() {
   const qc = useQueryClient()
 
   const [erreur, setErreur] = useState<string | null>(null)
+  const toast = useToast()
   const [confirmerSuppression, setConfirmerSuppression] = useState(false)
 
   // Champs édités
@@ -490,6 +494,33 @@ export default function FicheCommande() {
           </button>
           <button
             type="button"
+            onClick={async () => {
+              const { blob, filename } = genererFacturePDF({
+                commande: data,
+                client: data.client,
+                items: data.items,
+                recettes,
+              })
+              const resultat = await partagerFacture(blob, filename, {
+                titre: `Facture${data.numero_commande ? ` n° ${data.numero_commande}` : ''}`,
+                texte: texteFacture(data, data.client),
+              })
+              if (resultat === 'indisponible') {
+                telechargerBlob(blob, filename)
+                toast.pousser(
+                  'Partage indisponible ici : facture téléchargée, à joindre au message.',
+                  'info'
+                )
+              }
+            }}
+            className="inline-flex items-center gap-2 rounded-2xl bg-warm-brown text-cream px-4 py-2 text-sm font-medium hover:bg-warm-brown/90 min-h-[40px]"
+            title="Envoyer la facture PDF par WhatsApp, e-mail ou une autre application"
+          >
+            <Send className="h-4 w-4" aria-hidden="true" />
+            Envoyer la facture
+          </button>
+          <button
+            type="button"
             onClick={() => {
               const { blob, filename } = genererFacturePDF({
                 commande: data,
@@ -499,7 +530,7 @@ export default function FicheCommande() {
               })
               telechargerBlob(blob, filename)
             }}
-            className="inline-flex items-center gap-2 rounded-2xl bg-warm-brown text-cream px-4 py-2 text-sm font-medium hover:bg-warm-brown/90 min-h-[40px]"
+            className="inline-flex items-center gap-2 rounded-2xl border border-soft-taupe bg-white/60 text-warm-brown px-4 py-2 text-sm font-medium hover:bg-soft-taupe/30 min-h-[40px]"
             title="Télécharger la facture en PDF"
           >
             <FileText className="h-4 w-4" aria-hidden="true" />

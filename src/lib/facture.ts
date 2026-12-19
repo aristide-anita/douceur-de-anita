@@ -329,6 +329,45 @@ export function telechargerBlob(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
+export type ResultatPartage = 'partage' | 'annule' | 'indisponible'
+
+/**
+ * Ouvre le menu de partage de l'appareil (WhatsApp, Mail…) avec le PDF déjà
+ * joint et le texte d'accompagnement.
+ *
+ * - 'partage' : le menu s'est ouvert et l'envoi a été confié à une application.
+ * - 'annule' : le menu a été refermé sans rien choisir.
+ * - 'indisponible' : l'appareil ou le navigateur ne sait pas partager un
+ *   fichier ; à l'appelant de proposer le téléchargement.
+ *
+ * `navigator.share` est appelé avant tout `await` : Safari n'accepte le
+ * partage que dans la foulée immédiate du clic.
+ */
+export async function partagerFacture(
+  blob: Blob,
+  filename: string,
+  options: { titre: string; texte: string }
+): Promise<ResultatPartage> {
+  if (
+    typeof navigator === 'undefined' ||
+    typeof navigator.share !== 'function' ||
+    typeof navigator.canShare !== 'function' ||
+    typeof File === 'undefined'
+  ) {
+    return 'indisponible'
+  }
+  const fichier = new File([blob], filename, { type: 'application/pdf' })
+  if (!navigator.canShare({ files: [fichier] })) return 'indisponible'
+  try {
+    await navigator.share({ files: [fichier], title: options.titre, text: options.texte })
+    return 'partage'
+  } catch (err) {
+    // AbortError : la personne a refermé le menu de partage.
+    if (err instanceof Error && err.name === 'AbortError') return 'annule'
+    return 'indisponible'
+  }
+}
+
 /** Texte court résumant la facture pour partage mail / WhatsApp */
 export function texteFacture(commande: Commande, client: { nom?: string } | null): string {
   const lignes: string[] = []
