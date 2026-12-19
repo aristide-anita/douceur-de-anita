@@ -1,10 +1,17 @@
 import jsPDF from 'jspdf'
 import type { Commande, CommandeItem, Recette } from './types'
+import { LOGO_FACTURE_PNG } from './logoFacture'
 
 /** Couleur warm-brown (#3b2a1f) en RGB pour jsPDF */
 const COULEUR_WARM_BROWN: [number, number, number] = [59, 42, 31]
 const COULEUR_GRIS: [number, number, number] = [120, 110, 100]
-const COULEUR_DUSTY_PINK: [number, number, number] = [221, 168, 168]
+/** Corail du monogramme KA (#F07F6E), pour les filets */
+const COULEUR_CORAIL: [number, number, number] = [240, 127, 110]
+
+/** Nom commercial affiché sur la facture */
+const NOM_COMMERCIAL = 'MKA Délices'
+/** Côté du logo carré dans l'en-tête, en mm */
+const TAILLE_LOGO = 34
 
 interface ClientPourFacture {
   nom: string
@@ -48,7 +55,7 @@ function dateFR(iso: string | null | undefined): string {
 
 /**
  * Génère une facture PDF en mémoire et la télécharge automatiquement.
- * Format A4, en français, palette DouceurDeANITA.
+ * Format A4, en français, logo MKA Délices dans l'en-tête.
  */
 export function genererFacturePDF(params: FactureParams): { blob: Blob; filename: string } {
   const { commande, client, items, recettes = [] } = params
@@ -70,21 +77,16 @@ export function genererFacturePDF(params: FactureParams): { blob: Blob; filename
   const margeD = 190
   const largeur = margeD - margeG
 
-  // ---------- En-tête : nom commercial ----------
-  doc.setFont('helvetica', 'bold')
-  doc.setTextColor(...COULEUR_WARM_BROWN)
-  doc.setFontSize(28)
-  doc.text('DouceurDeANITA', margeG, 25)
-
-  doc.setFont('helvetica', 'normal')
-  doc.setFontSize(10)
-  doc.setTextColor(...COULEUR_GRIS)
-  doc.text('Pâtisserie & traiteur', margeG, 31)
+  // ---------- En-tête : logo ----------
+  const hautLogo = 12
+  // 'MEDIUM' : image compressée dans le PDF (sinon la facture pèse 1.5 Mo)
+  doc.addImage(LOGO_FACTURE_PNG, 'PNG', margeG, hautLogo, TAILLE_LOGO, TAILLE_LOGO, 'logo', 'MEDIUM')
 
   // Filet décoratif
-  doc.setDrawColor(...COULEUR_DUSTY_PINK)
+  const filetY = hautLogo + TAILLE_LOGO + 6
+  doc.setDrawColor(...COULEUR_CORAIL)
   doc.setLineWidth(0.8)
-  doc.line(margeG, 36, margeD, 36)
+  doc.line(margeG, filetY, margeD, filetY)
 
   // ---------- Bloc Facture (droite) ----------
   doc.setFont('helvetica', 'bold')
@@ -108,7 +110,7 @@ export function genererFacturePDF(params: FactureParams): { blob: Blob; filename
   })
 
   // ---------- Destinataire ----------
-  let y = 50
+  let y = filetY + 14
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(11)
   doc.setTextColor(...COULEUR_WARM_BROWN)
@@ -209,7 +211,7 @@ export function genererFacturePDF(params: FactureParams): { blob: Blob; filename
 
     // Designation peut prendre plusieurs lignes — wrap
     const desigLignes = doc.splitTextToSize(l.designation, colQte - colDesignation - 4)
-    const hauteurLigne = Math.max(6, desigLignes.length * 5)
+    const hauteurLigne = Math.max(7, desigLignes.length * 5 + 2)
 
     if (y + hauteurLigne > 270) {
       doc.addPage()
@@ -222,14 +224,15 @@ export function genererFacturePDF(params: FactureParams): { blob: Blob; filename
     doc.text(chf(totalLigne), margeD - 2, y, { align: 'right' })
 
     y += hauteurLigne
-    // Filet fin
+    // Filet fin, sous la dernière ligne de texte de l'article
+    // (à y - 1 il barrait le texte de l'article suivant)
     doc.setDrawColor(220, 210, 200)
     doc.setLineWidth(0.2)
-    doc.line(margeG, y - 1, margeD, y - 1)
+    doc.line(margeG, y - 4.5, margeD, y - 4.5)
   }
 
   // ---------- Totaux ----------
-  y += 6
+  y += 3
   const totalAffiche = commande.prix_total || totalCalcule
 
   doc.setFont('helvetica', 'bold')
@@ -277,7 +280,7 @@ export function genererFacturePDF(params: FactureParams): { blob: Blob; filename
 
   // ---------- Pied de page ----------
   const piedY = 285
-  doc.setDrawColor(...COULEUR_DUSTY_PINK)
+  doc.setDrawColor(...COULEUR_CORAIL)
   doc.setLineWidth(0.4)
   doc.line(margeG, piedY - 6, margeD, piedY - 6)
 
@@ -285,7 +288,7 @@ export function genererFacturePDF(params: FactureParams): { blob: Blob; filename
   doc.setFontSize(9)
   doc.setTextColor(...COULEUR_GRIS)
   doc.text('Merci pour votre confiance.', margeG, piedY)
-  doc.text('DouceurDeANITA · Pâtisserie & traiteur', margeD, piedY, {
+  doc.text(`${NOM_COMMERCIAL} · Pâtisserie & traiteur`, margeD, piedY, {
     align: 'right',
   })
 
